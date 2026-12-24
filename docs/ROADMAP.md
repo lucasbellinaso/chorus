@@ -1,0 +1,24 @@
+# Development roadmap
+
+All stages are proposed. Implementation begins only after explicit maintainer approval following EEVL stabilization.
+
+## 0 — Research and planning
+Audit MuseScore reuse and dependencies; evaluate browser notation and audio libraries; verify licenses and a redistributable William Byrd Ave Verum Corpus score; define canonical model and acceptance tests.
+
+## 1 — Trainer MVP
+Import a supported MusicXML score; open a bundled score by URL; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
+
+## 2 — Flow Mode (first public release requirement)
+Continuous horizontal notation, fixed playhead, active note/rest and lyric highlighting, selected voice emphasis, full-score and individual-part views. Verify visual/audio synchronization and mobile performance. Add offline caching and shareable rehearsal settings. Release only after core mobile rehearsal works reliably.
+
+## 3 — Library and compatibility
+Expand legally redistributable repertoire with provenance metadata. Improve MusicXML coverage and investigate MSCX/MSCZ support. Add search and filters.
+
+## 4 — Optional vocal training
+Listen, Sing Along and Challenge modes; opt-in local pitch/rhythm feedback, calibration and accessible noncompetitive feedback.
+
+## 5 — Editor and advanced features
+Incremental score editing and export, licensed singing synthesis, conductor-led group synchronization feasibility study. No commitment to full MuseScore parity.
+
+## Release policy
+Prefer small PRs, tests and documented limitations. Avoid scope expansion before the first release is stable.
