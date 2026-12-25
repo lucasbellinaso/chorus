@@ -126,3 +126,6 @@ body.has-transport-bar { padding-bottom: 120px; }
   body.has-transport-bar { padding-bottom: 70px; }
   .measure-label { display: inline; }
 }
+.share-panel { background: #eef6fb; border: 1px solid #cfe3f0; border-radius: 9px; padding: 8px 12px; margin: 8px 0; }
+.share-panel p { margin: 4px 0; }
+.share-field { width: 100%; min-height: 44px; font-size: 0.85rem; }

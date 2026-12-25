@@ -16,6 +16,7 @@ import {
   measureInstanceAt,
   type PlaybackTimeline,
 } from '../timeline/timeline';
+import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment } from '../share/link';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -32,6 +33,8 @@ interface State {
   tempo: number; // percent
   loop: { from: number; to: number; on: boolean }; // measure indices
   scorePath?: string; // bundled score path, kept in the address
+  xml?: string; // MusicXML of the open score, for the share link
+  fromLink: boolean; // the score came from the address fragment
   isDemo: boolean;
   starting: boolean;
   seeking: boolean;
@@ -62,9 +65,11 @@ export interface Trainer {
 export interface TrainerOptions {
   /** Page address query string, for score, voice, tempo and loop. */
   search: string;
+  /** Page address fragment; a score link carries the score here. */
+  hash?: string;
   backend?: () => Promise<AudioBackend>;
-  /** Called with a new query string when settings change. */
-  onSettingsChange?: (search: string) => void;
+  /** Called with the new query string and fragment when they should change. */
+  onAddressChange?: (search: string, hash: string) => void;
 }
 
 export function mountTrainer(root: HTMLElement, options: TrainerOptions): Trainer {
@@ -75,6 +80,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     tempo: initial.tempo ?? 100,
     loop: { from: 0, to: 0, on: false },
     isDemo: !initial.score,
+    fromLink: false,
     starting: false,
     seeking: false,
   };
@@ -90,9 +96,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const fileInput = el('input', { type: 'file', accept: '.musicxml,.xml,.mxl,.mscz,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml', class: 'visually-hidden', id: 'file-input' });
   const openLabel = el('label', { for: 'file-input', class: 'button' });
   const openHint = el('span', { class: 'hint' });
-  openRow.append(fileInput, openLabel, openHint);
+  const shareButton = el('button', { type: 'button' });
+  openRow.append(fileInput, openLabel, shareButton, openHint);
+  const sharePanel = el('div', { class: 'share-panel', hidden: '' });
+  const shareMessage = el('p', { 'aria-live': 'polite' });
+  const shareField = el('input', { type: 'text', readonly: '', class: 'share-field', hidden: '' });
+  const shareNote = el('p', { class: 'hint' });
+  sharePanel.append(shareMessage, shareField, shareNote);
   const status = el('p', { class: 'status', role: 'status' });
-  header.append(title, byline, notice, openRow, status);
+  header.append(title, byline, notice, openRow, sharePanel, status);
 
   const voiceSection = el('section', { class: 'voice-picker' });
   const voiceLabel = el('strong', { id: 'voice-label' });
@@ -211,13 +223,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function saveSettings(): void {
-    if (!options.onSettingsChange || !state.score) return;
+    if (!options.onAddressChange || !state.score) return;
     const measures = state.score.measures;
     const settings: RehearsalSettings = { tempo: state.tempo };
     if (state.scorePath && !state.isDemo) settings.score = state.scorePath;
     if (state.voice) settings.voice = state.voice;
     if (state.loop.on) settings.loop = { from: measures[state.loop.from]?.number ?? '', to: measures[state.loop.to]?.number ?? '' };
-    options.onSettingsChange(serializeSettings(settings, location.search));
+    options.onAddressChange(serializeSettings(settings, location.search), state.fromLink ? location.hash : '');
   }
 
   // ---- Rendering ----------------------------------------------------------
@@ -313,9 +325,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function renderStatic(): void {
     title.textContent = state.score?.title || (state.score ? '' : t('score.loading'));
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
-    notice.textContent = state.isDemo ? t('score.demoNotice') : '';
-    notice.hidden = !state.isDemo;
+    notice.textContent = state.isDemo ? t('score.demoNotice') : state.fromLink ? t('share.fromLink') : '';
+    notice.hidden = !state.isDemo && !state.fromLink;
     openLabel.textContent = t('open.button');
+    shareButton.textContent = t('share.button');
+    shareButton.disabled = !state.xml;
+    shareNote.textContent = t('share.note');
     openHint.textContent = t('open.hint');
     voiceLabel.textContent = t('voice.label');
     voiceHint.textContent = t('voice.hint');
@@ -462,8 +477,43 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     await loadBytes(bytes, file.name, { isDemo: false });
   });
 
+  async function share(): Promise<void> {
+    if (!state.xml) return;
+    sharePanel.hidden = false;
+    shareField.hidden = true;
+    const base = `${location.origin}${location.pathname}`;
+    const link = buildScoreLink(base, await encodeScore(state.xml));
+    if (link.length > MAX_LINK_LENGTH) {
+      shareMessage.textContent = t('share.tooLong', { length: link.length, max: MAX_LINK_LENGTH });
+      return;
+    }
+    const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
+    if (nav.share) {
+      try {
+        await nav.share({ title: state.score?.title ?? 'Chorus', text: t('share.text', { title: state.score?.title ?? '' }), url: link });
+        shareMessage.textContent = t('share.shared');
+        return;
+      } catch (error) {
+        if ((error as DOMException)?.name === 'AbortError') {
+          shareMessage.textContent = '';
+          return;
+        }
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      shareMessage.textContent = t('share.copied');
+    } catch {
+      shareMessage.textContent = t('share.manual');
+      shareField.hidden = false;
+      shareField.value = link;
+      shareField.select();
+    }
+  }
+  shareButton.addEventListener('click', () => void share());
+
   // ---- Loading ------------------------------------------------------------
-  async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string }): Promise<void> {
+  async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean }): Promise<void> {
     try {
       const { score, xml } = await openScore(bytes, name);
       state.player?.stop();
@@ -472,6 +522,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.timeline = buildTimeline(score);
       state.isDemo = info.isDemo;
       state.scorePath = info.scorePath;
+      state.fromLink = info.fromLink ?? false;
+      state.xml = xml;
+      sharePanel.hidden = true;
       state.mix = {};
       state.voice = null;
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
@@ -534,7 +587,24 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
 
-  void loadUrl(initial.score ?? DEMO_SCORE_URL, !initial.score);
+  async function loadFragment(hash: string): Promise<void> {
+    renderStatic();
+    try {
+      const xml = await decodeScore(hash);
+      await loadBytes(new TextEncoder().encode(xml), 'link.musicxml', { isDemo: false, fromLink: true });
+    } catch (error) {
+      console.error(error);
+      status.textContent = `${t('error.title')} ${t('error.link')}`;
+      renderStatic();
+    }
+  }
+
+  window.addEventListener('hashchange', () => {
+    if (hasScoreInFragment(location.hash)) void loadFragment(location.hash);
+  });
+
+  if (options.hash && hasScoreInFragment(options.hash)) void loadFragment(options.hash);
+  else void loadUrl(initial.score ?? DEMO_SCORE_URL, !initial.score);
   return {
     refresh: () => {
       renderStatic();

@@ -55,7 +55,8 @@ function init(): void {
   if (app) {
     trainer = mountTrainer(app, {
       search: location.search,
-      onSettingsChange: (search) => history.replaceState(null, '', `${location.pathname}${search}${location.hash}`),
+      hash: location.hash,
+      onAddressChange: (search, hash) => history.replaceState(null, '', `${location.pathname}${search}${hash}`),
     });
   }
 }
