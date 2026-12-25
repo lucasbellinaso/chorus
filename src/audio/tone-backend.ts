@@ -200,9 +200,14 @@ export function voiceSound(part: Part, timbre: Timbre = 'normal'): {
 }
 
 /** Extra level of the recorded sound, so the chosen voice stands out. */
+/** Level of the highlighted voice's clarinet: 70 % of full amplitude. */
+export const LEAD_LEVEL_DB = Math.round(20 * Math.log10(0.7) * 10) / 10;
+
 export function sampleLevelDb(part: Part, timbre: Timbre, kind: SampleKind): number {
   if (part.kind === 'instrument') return kind === 'piano' ? -6 : -8;
-  if (timbre === 'lead') return 0;
+  // The highlighted voice's clarinet: about 70 % of full level (-3 dB), so
+  // it leads without covering the choir.
+  if (timbre === 'lead') return LEAD_LEVEL_DB;
   if (timbre === 'background') return -4;
   return -2;
 }
