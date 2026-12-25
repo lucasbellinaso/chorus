@@ -4,7 +4,9 @@ Every dependency, with its license, why it is used and whether it ships in the b
 
 ## Shipped in the built site
 
-None yet.
+| Package | Version | License | Purpose | Loaded | Checked |
+|---|---|---|---|---|---|
+| tone | 15.1.22 | MIT (© 2014-2020 Yotam Mann) | Audio transport and synthesis on the Web Audio clock | On first press of Play (separate chunk, about 78 KB gzipped) | 2026-12-25 |
 
 ## Development only (not shipped)
 
