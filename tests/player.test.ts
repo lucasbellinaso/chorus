@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { effectiveGains, gainToDb } from '../src/audio/mixer';
-import { PPQ, Player, msToTicks, ticksToMs, type AudioBackend, type TransportLike, type VoiceLike } from '../src/audio/player';
+import { PPQ, Player, msToTicks, ticksToMs, type AudioBackend, type ClickLike, type TransportLike, type VoiceLike } from '../src/audio/player';
 import { parseMusicXml } from '../src/import';
 import type { Part } from '../src/model/score';
 import { buildTimeline } from '../src/timeline/timeline';
@@ -25,8 +25,10 @@ class FakeTransport implements TransportLike {
   cancel() {
     this.events = [];
   }
-  start() {
+  startedAt: number | undefined;
+  start(time?: number) {
     this.state = 'started';
+    this.startedAt = time;
   }
   pause() {
     this.state = 'paused';
@@ -60,7 +62,24 @@ class FakeVoice implements VoiceLike {
   }
 }
 
-function setup() {
+class FakeClick implements ClickLike {
+  clicks: Array<[boolean, number]> = [];
+  volumeDb = 0;
+  disposed = false;
+  trigger(accent: boolean, time: number) {
+    this.clicks.push([accent, time]);
+  }
+  setVolumeDb(db: number) {
+    this.volumeDb = db;
+  }
+  dispose() {
+    this.disposed = true;
+  }
+}
+
+function setup(options: { deferAudio?: boolean } = {}) {
+  const clicks: FakeClick[] = [];
+  const pendingAudio: Array<() => void> = [];
   const transport = new FakeTransport();
   const voices = new Map<string, FakeVoice>();
   let started = 0;
@@ -75,15 +94,20 @@ function setup() {
       voices.set(part.id, v);
       return v;
     },
+    createClick: () => {
+      const c = new FakeClick();
+      clicks.push(c);
+      return c;
+    },
     currentTime: () => clock,
     outputLatency: () => 0.05,
-    atAudioTime: (fn) => fn(),
+    atAudioTime: (fn) => (options.deferAudio ? pendingAudio.push(fn) : fn()),
   };
   const score = parseMusicXml(readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8'));
   const timeline = buildTimeline(score);
   const player = new Player(backend);
   player.load(timeline, score.parts);
-  return { transport, voices, player, timeline, started: () => started, setClock: (t: number) => (clock = t) };
+  return { transport, voices, player, timeline, clicks, pendingAudio, started: () => started, setClock: (t: number) => (clock = t) };
 }
 
 describe('mixer rules', () => {
@@ -110,7 +134,7 @@ describe('player scheduling', () => {
 
   it('schedules every sounding note once, plus the end of the piece', () => {
     const { transport, timeline } = setup();
-    expect(transport.events).toHaveLength(timeline.notes.length + 1);
+    expect(transport.events).toHaveLength(timeline.notes.length + timeline.beats.length + 1);
     expect(transport.events.map((e) => e.tick).sort((a, b) => a - b)[0]).toBe(0);
     expect(Math.max(...transport.events.map((e) => e.tick))).toBe(msToTicks(timeline.durationMs));
   });
@@ -192,5 +216,56 @@ describe('player scheduling', () => {
     expect(transport.ticks).toBe(0);
     player.setLoop({ startMs: 5, endMs: 5 });
     expect(player.loop).toBeNull();
+  });
+});
+
+describe('metronome', () => {
+  it('clicks on every beat only when switched on, accenting the first beat of each bar', () => {
+    const { transport, player, clicks, timeline } = setup();
+    const click = clicks[0]!; // the playback click, created when the score loads
+    transport.fire(0, msToTicks(timeline.durationMs));
+    expect(click.clicks).toHaveLength(0);
+    player.setMetronome({ on: true });
+    transport.fire(0, msToTicks(timeline.durationMs));
+    expect(click.clicks).toHaveLength(timeline.beats.length);
+    expect(click.clicks.filter(([accent]) => accent)).toHaveLength(timeline.measures.length);
+    player.setMetronome({ gain: 0.5 });
+    expect(click.volumeDb).toBeCloseTo(gainToDb(0.5), 6);
+  });
+
+  it('counts in one bar before the music, at the rehearsal tempo', async () => {
+    const { transport, player, clicks, setClock, pendingAudio } = setup({ deferAudio: true });
+    player.setTempo(0.5);
+    setClock(10);
+    await player.play();
+    const countIn = clicks[1]!;
+    // 4/4 at quarter = 72, half speed: a beat lasts 2 × 60/72 s.
+    const beat = 2 * (60 / 72);
+    expect(countIn.clicks.map(([a]) => a)).toEqual([true, false, false, false]);
+    expect(countIn.clicks.map(([, t]) => t - countIn.clicks[0]![1])).toEqual([0, beat, 2 * beat, 3 * beat].map((x) => expect.closeTo(x, 6)));
+    expect(transport.startedAt).toBeCloseTo(countIn.clicks[0]![1] + 4 * beat, 6);
+    expect(player.countingIn).toBe(true);
+    expect(player.playing).toBe(true);
+    for (const fn of pendingAudio.splice(0)) fn(); // the count-in ends
+    expect(player.countingIn).toBe(false);
+  });
+
+  it('cancels the count-in on pause and keeps the position', async () => {
+    const { transport, player, clicks } = setup({ deferAudio: true });
+    player.seek(3333.333);
+    await player.play();
+    player.pause();
+    expect(clicks[1]!.disposed).toBe(true);
+    expect(player.playing).toBe(false);
+    expect(transport.state).toBe('stopped');
+    expect(transport.ticks).toBe(msToTicks(3333.333));
+  });
+
+  it('starts at once when the count-in is off', async () => {
+    const { transport, player, clicks } = setup();
+    player.setMetronome({ countIn: false });
+    await player.play();
+    expect(clicks).toHaveLength(1);
+    expect(transport.startedAt).toBeUndefined();
   });
 });
