@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { buildTimeline, eventsAt, expandRepeats, measureInstanceAt, notesAt } from '../src/timeline/timeline';
-import { countIn } from '../src/timeline/timeline';
 import { scoreXml } from './helpers';
 
 const satb = parseMusicXml(readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8'));
@@ -145,8 +144,6 @@ describe('metronome beats', () => {
   it('lines up a pickup bar with its end and does not accent it', () => {
     const tl = build(`<measure number="0" implicit="yes">${timeSig(4, 4)}${note(2)}</measure><measure number="1">${note(8)}</measure>`);
     expect(tl.beats.slice(0, 2).map((b) => [b.startMs, b.accent])).toEqual([[0, false], [1000, true]]);
-    // A count-in from the pickup still counts a full bar of four.
-    expect(countIn(tl, 0, 1).clicks).toHaveLength(4);
   });
 
   it('follows a tempo change inside a bar and repeats', () => {
