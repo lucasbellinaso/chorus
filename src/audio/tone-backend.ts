@@ -6,6 +6,7 @@
 // the samples arrive, or if they cannot be downloaded, each part falls back
 // to a synthesized tone made in the browser.
 import type { Part } from '../model/score';
+import { SecondOrderEase } from './ease';
 import { AudioBlockedError, type AudioBackend, type ClickLike, type VoiceLike } from './player';
 import type { Timbre } from './timbre';
 import { SAMPLE_SETS, kindsFor, noteFileName, notesToLoad, sampleKindFor, type SampleKind } from './samples';
@@ -58,7 +59,13 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
       let timbre: Timbre = 'normal';
       let sound = voiceSound(part, timbre);
       const filter = new Tone.Filter({ frequency: sound.cutoff, type: 'lowpass', rolloff: -12 });
-      filter.connect(channel);
+      // The level of the passage from the score's marks (p, f, crescendo),
+      // eased by a second-order low-pass (see ease.ts) so it never jumps,
+      // even inside a held note; the mixer's volume sits after it.
+      const dynamics = new Tone.Gain(1);
+      filter.connect(dynamics);
+      dynamics.connect(channel);
+      const ease = new SecondOrderEase(1);
       // Fallback synthesized tone.
       const synth = new Tone.PolySynth(Tone.Synth, { oscillator: sound.oscillator, envelope: sound.envelope, volume: sound.volume });
       synth.maxPolyphony = part.kind === 'instrument' ? 16 : 8;
@@ -90,22 +97,37 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
         for (const [kind, entry] of samplers) entry.sampler.volume.value = sampleLevelDb(part, timbre, kind);
       }
       return {
-        trigger(midi, durationSec, time, gain = 1) {
+        trigger(midi, durationSec, time, accent = 1) {
           const frequency = Tone.Frequency(midi, 'midi').toFrequency();
           const duration = Math.max(0.03, durationSec - 0.02); // a short gap between repeated notes
           const kind = sampleKindFor(part, timbre);
           const sampler = samplerFor(kind);
           if (sampler) {
             sampler.volume.value = sampleLevelDb(part, timbre, kind);
-            sampler.triggerAttackRelease(frequency, duration, time, noteVelocity(SAMPLE_VELOCITY, gain));
-          } else synth.triggerAttackRelease(frequency, duration, time, noteVelocity(SYNTH_VELOCITY, gain));
+            sampler.triggerAttackRelease(frequency, duration, time, noteVelocity(SAMPLE_VELOCITY, accent));
+          } else synth.triggerAttackRelease(frequency, duration, time, noteVelocity(SYNTH_VELOCITY, accent));
+        },
+        setDynamics(next, time, sudden, easeSec = DYNAMICS_TIME_CONSTANT) {
+          const gain = dynamics.gain;
+          if (sudden) {
+            ease.jumpTo(next, time);
+            gain.cancelScheduledValues(time);
+            gain.setValueAtTime(next, time);
+            return;
+          }
+          if (next === ease.goal) return;
+          // Restart the curve from where the eased level is at this moment.
+          const curve = ease.moveTo(next, time, easeSec);
+          gain.cancelScheduledValues(time);
+          gain.setValueAtTime(curve[0]!.value, time);
+          for (const point of curve.slice(1)) gain.linearRampToValueAtTime(point.value, point.time);
         },
         releaseAll() {
           synth.releaseAll();
           for (const entry of samplers.values()) entry.sampler.releaseAll();
         },
         setVolumeDb(db) {
-          channel.volume.rampTo(db, 0.02);
+          channel.volume.rampTo(db, CONTROL_RAMP);
         },
         setTimbre(next) {
           timbre = next;
@@ -200,6 +222,11 @@ export function voiceSound(part: Part, timbre: Timbre = 'normal'): {
 }
 
 /** Extra level of the recorded sound, so the chosen voice stands out. */
+/** Time constant of each easing stage when no tempo is known (see player.ts). */
+export const DYNAMICS_TIME_CONSTANT = 0.15;
+/** Ramp for volume changes from the controls (modes, mixer), against clicks. */
+export const CONTROL_RAMP = 0.08;
+
 /**
  * Velocity of a mezzo-forte note, leaving room above it for f and ff (the
  * score's loudness marks multiply it, see import/dynamics.ts).

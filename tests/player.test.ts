@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { effectiveGains, gainToDb } from '../src/audio/mixer';
-import { PPQ, Player, msToTicks, ticksToMs, type AudioBackend, type ClickLike, type TransportLike, type VoiceLike } from '../src/audio/player';
+import { PPQ, Player, beatLengthAt, dynamicsTimeConstant, msToTicks, ticksToMs, type AudioBackend, type ClickLike, type TransportLike, type VoiceLike } from '../src/audio/player';
 import { parseMusicXml } from '../src/import';
 import type { Part } from '../src/model/score';
 import { buildTimeline } from '../src/timeline/timeline';
@@ -275,5 +275,23 @@ describe('metronome', () => {
     player.pause();
     expect(player.playing).toBe(false);
     expect(transport.ticks).toBe(msToTicks(3333.333));
+  });
+});
+
+describe('eased loudness follows the tempo', () => {
+  it('uses 0.3 of a beat per stage, at the rehearsal speed, between 0.06 and 0.4 s', () => {
+    expect(dynamicsTimeConstant(60000 / 72, 1)).toBeCloseTo(0.25, 3);
+    expect(dynamicsTimeConstant(500, 1)).toBeCloseTo(0.15);
+    expect(dynamicsTimeConstant(500, 0.5)).toBeCloseTo(0.3);
+    expect(dynamicsTimeConstant(500, 0.25)).toBe(0.4);
+    expect(dynamicsTimeConstant(100, 2)).toBe(0.06);
+  });
+
+  it('measures the beat that holds a moment', () => {
+    const beats = [0, 500, 1000, 1800, 2600].map((startMs) => ({ startMs }));
+    expect(beatLengthAt(beats, 0)).toBe(500);
+    expect(beatLengthAt(beats, 1200)).toBe(800);
+    expect(beatLengthAt(beats, 9999)).toBe(800);
+    expect(beatLengthAt([], 10)).toBe(500);
   });
 });

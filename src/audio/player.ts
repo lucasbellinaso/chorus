@@ -33,9 +33,15 @@ export interface TransportLike {
 export interface VoiceLike {
   /**
    * Starts a note at audio time `time` lasting `durationSec` real seconds;
-   * `gain` is its loudness from the score's marks (1 = mezzo-forte).
+   * `accent` is its own push from the score (accent, sf), 1 for none.
    */
-  trigger(midi: number, durationSec: number, time: number, gain?: number): void;
+  trigger(midi: number, durationSec: number, time: number, accent?: number): void;
+  /**
+   * Moves the part's level from the score's marks (1 = mezzo-forte) at audio
+   * time `time`: at once when sudden, else eased by a second-order low-pass
+   * whose stages have time constant `easeSec` (see dynamicsTimeConstant).
+   */
+  setDynamics?(level: number, time: number, sudden: boolean, easeSec?: number): void;
   releaseAll(): void;
   setVolumeDb(db: number): void;
   /** Changes the sound (see audio/timbre.ts); optional for simple backends. */
@@ -179,7 +185,11 @@ export class Player {
       const voice = this.voices.get(note.partId);
       if (!voice) continue;
       const scoreSeconds = (note.endMs - note.startMs) / 1000;
-      t.schedule((time) => voice.trigger(note.midi, scoreSeconds / this.tempo, time, note.gain), `${msToTicks(note.startMs)}i`);
+      const beatMs = beatLengthAt(timeline.beats, note.startMs);
+      t.schedule((time) => {
+        voice.setDynamics?.(note.level, time, note.sudden, dynamicsTimeConstant(beatMs, this.tempo));
+        voice.trigger(note.midi, scoreSeconds / this.tempo, time, note.accent);
+      }, `${msToTicks(note.startMs)}i`);
     }
     // Metronome clicks ride on the transport like notes, so they follow the
     // tempo, loops and seeking by themselves.
@@ -204,8 +214,24 @@ export class Player {
     const t = this.backend.transport;
     if (t.state === 'started') return;
     if (!this.loopRange && this.positionMs >= this.timeline.durationMs) t.ticks = 0;
+    this.primeDynamics(this.positionMs);
     // The music starts at once; the metronome clicks only when it is on.
     t.start();
+  }
+
+  /**
+   * Sets each part straight to the level of its next note, so starting or
+   * jumping in the middle does not ease in from an old level.
+   */
+  private primeDynamics(ms: number): void {
+    if (!this.timeline) return;
+    const now = this.backend.currentTime();
+    const done = new Set<string>();
+    for (const note of this.timeline.notes) {
+      if (note.startMs < ms - 1 || done.has(note.partId)) continue;
+      done.add(note.partId);
+      this.voices.get(note.partId)?.setDynamics?.(note.level, now, true);
+    }
   }
 
   pause(): void {
@@ -344,4 +370,31 @@ export class Player {
   private releaseAll(): void {
     for (const voice of this.voices.values()) voice.releaseAll();
   }
+}
+
+/**
+ * Time constant of each of the two easing stages of the loudness level, in
+ * seconds: 0.3 of a beat at the tempo heard (the score's tempo at that point
+ * and the rehearsal speed), kept between 0.06 and 0.4 s. That is 0.25 s at
+ * 72 bpm and 0.15 s at 120 bpm; at half speed it doubles.
+ */
+export function dynamicsTimeConstant(beatMs: number, tempoFactor: number): number {
+  const seconds = (0.3 * beatMs) / 1000 / Math.max(0.01, tempoFactor);
+  return Math.min(0.4, Math.max(0.06, seconds));
+}
+
+/** Length of the beat that holds a moment, in timeline milliseconds (500 ms when unknown). */
+export function beatLengthAt(beats: ReadonlyArray<{ startMs: number }>, ms: number): number {
+  let lo = 0;
+  let hi = beats.length - 1;
+  if (hi < 1) return 500;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (beats[mid]!.startMs <= ms) lo = mid;
+    else hi = mid - 1;
+  }
+  const next = beats[lo + 1] ?? beats[lo];
+  const prev = lo + 1 < beats.length ? beats[lo]! : beats[lo - 1]!;
+  const length = next!.startMs - prev.startMs;
+  return length > 0 ? length : 500;
 }
