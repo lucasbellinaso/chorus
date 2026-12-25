@@ -9,9 +9,9 @@ TypeScript built with Vite into static files on GitHub Pages (`base: './'`), tes
 1. Import adapters: MusicXML first, from bundled scores or from a file the user opens on their device (read locally, never uploaded); compressed MusicXML next; MSCZ proposed through on-demand conversion to MusicXML with webmscore (see RESEARCH-STAGE0.md), native MSCX/MSCZ later after format review.
 2. Canonical score model: parts, staves, voices, measures, pitch, duration, rests, ties, lyrics, tempo, meter and repeat/navigation information. Stable IDs connect notation to playback events.
 3. Playback timeline: expand supported repeats, resolve tempo changes and schedule events using a shared musical clock. Preserve independent voice rhythms and sustained notes.
-4. Audio: Web Audio API, shared AudioContext, per-part gain/mute/solo and optional stereo panning. Start with simple licensed instrumental sounds; singing synthesis is not required.
+4. Audio: Web Audio API, shared AudioContext, per-part gain/mute/solo and optional stereo panning. Use instrument-like sounds (synthesized or licensed samples). Synthesized singing with lyrics is out of scope (decided 2026-12-25).
 5. Notation: evaluate OpenSheetMusicDisplay and VexFlow for rendering and event-to-glyph mapping. Score Mode and Flow Mode share the timeline. Flow Mode scrolls right-to-left past a fixed cursor; highlight active notes, rests and syllables, dim past notes and emphasize the selected voice. Support chords, ties and independent rhythms.
-6. UI: responsive touch-first trainer, library and later editor. URL parameters encode score ID, voice, tempo and passage; never encode private microphone data.
+6. UI: responsive touch-first trainer, library and later editor. URL parameters encode score ID, voice, tempo and passage.
 
 ## Synchronization
 Use the audio clock as the playback authority and render visual position from it. Handle pause, seek, tempo changes, loops, backgrounding and audio output latency. Browser autoplay requires user interaction. Do not assume Bluetooth latency is uniform.
@@ -19,13 +19,13 @@ Use the audio clock as the playback authority and render visual position from it
 ## Candidate technologies
 Web Audio API, AudioWorklet, TypeScript, SVG, OpenSheetMusicDisplay, VexFlow, Verovio, Tone.js and optional WebAssembly. These are candidates, not selected dependencies.
 
-Stage 0 proposal, pending approval: OpenSheetMusicDisplay as the first notation renderer behind an adapter, Verovio as fallback; a project-owned MusicXML importer and canonical model; Tone.js for the transport and scheduling on the Web Audio clock, with sampled SONiVOX EAS choir presets (Apache-2.0); webmscore loaded on demand to convert `.mscz` to MusicXML; Pitchy for later pitch feedback. See [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
+Stage 0 proposal, pending approval: OpenSheetMusicDisplay as the first notation renderer behind an adapter, Verovio as fallback; a project-owned MusicXML importer and canonical model; Tone.js for the transport and scheduling on the Web Audio clock, with sampled SONiVOX EAS choir presets (Apache-2.0); webmscore loaded on demand to convert `.mscz` to MusicXML. See [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
 
 ## MuseScore investigation
 Review official MuseScore Studio modules, GPL terms, Qt dependencies, third-party notices, MSCX/MSCZ parsing, engraving and playback boundaries. Compare selective TypeScript ports, WebAssembly and independent standards-based implementations. Record upstream revisions, licenses and feasibility before reuse; a full port is not an MVP requirement.
 
 ## Future work
-Local microphone pitch/rhythm feedback, singing synthesis, editor and group synchronization. WebRTC may require signaling and relay infrastructure; do not promise serverless cross-device synchronization without validation.
+Editor and group synchronization. Microphone pitch feedback and singing synthesis are out of scope (maintainer decision, 2026-12-25; see [ROADMAP](ROADMAP.md#out-of-scope)). WebRTC may require signaling and relay infrastructure; do not promise serverless cross-device synchronization without validation.
 
 ## Validation
 Use the Chorus edition of William Byrd's Ave Verum Corpus, transcribed from the 1605 *Gradualia* print (see LICENSING), plus the synthetic SATB fixture in `research/stage0/fixtures`. Verify SATB parts, timing, lyrics, seeking, loops, independent gain and responsive rendering on Android, iOS and desktop. Add synthetic fixtures for rests, ties, repeats, tempo changes and polyphony. Establish latency and performance targets from measurements.

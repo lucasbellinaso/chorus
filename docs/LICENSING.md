@@ -20,6 +20,6 @@ A notice that allows a file to be copied and distributed does not by itself allo
 The Trainer may open MusicXML files chosen by the user on their own device. Such files are processed locally, are not uploaded and are not added to the repository or library; responsibility for their rights stays with the user.
 
 ## Privacy
-No mandatory accounts or tracking. Future microphone features should process audio locally by default, request permission explicitly and avoid uploading recordings. Review any future external services separately.
+No mandatory accounts or tracking. Chorus does not use the microphone. Review any future external services separately.
 
 This document is a project policy proposal, not a formal legal opinion.
