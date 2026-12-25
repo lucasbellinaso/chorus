@@ -95,6 +95,11 @@ export interface ScoreEvent {
   kind: 'note' | 'chord' | 'rest';
   pitches: Pitch[];
   lyrics: Lyric[];
+  /**
+   * Loudness from the score's marks (p, f, crescendo, accents) as a gain
+   * relative to mezzo-forte; absent means 1.
+   */
+  dynamics?: number;
 }
 
 export interface TempoChange {

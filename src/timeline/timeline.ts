@@ -23,6 +23,8 @@ export interface TimelineNote {
   midi: number;
   startMs: number;
   endMs: number;
+  /** Loudness from the score's marks, relative to mezzo-forte (1). */
+  gain: number;
 }
 
 export interface TimelineEvent {
@@ -223,6 +225,7 @@ export function buildTimeline(score: Score): PlaybackTimeline {
           midi: pitch.midi,
           startMs: evStart,
           endMs: evEnd,
+          gain: event.dynamics ?? 1,
         };
         notes.push(note);
         if (pitch.tieStart) openTies.set(key, note);

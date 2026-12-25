@@ -90,15 +90,15 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
         for (const [kind, entry] of samplers) entry.sampler.volume.value = sampleLevelDb(part, timbre, kind);
       }
       return {
-        trigger(midi, durationSec, time) {
+        trigger(midi, durationSec, time, gain = 1) {
           const frequency = Tone.Frequency(midi, 'midi').toFrequency();
           const duration = Math.max(0.03, durationSec - 0.02); // a short gap between repeated notes
           const kind = sampleKindFor(part, timbre);
           const sampler = samplerFor(kind);
           if (sampler) {
             sampler.volume.value = sampleLevelDb(part, timbre, kind);
-            sampler.triggerAttackRelease(frequency, duration, time, 0.85);
-          } else synth.triggerAttackRelease(frequency, duration, time, 0.8);
+            sampler.triggerAttackRelease(frequency, duration, time, noteVelocity(SAMPLE_VELOCITY, gain));
+          } else synth.triggerAttackRelease(frequency, duration, time, noteVelocity(SYNTH_VELOCITY, gain));
         },
         releaseAll() {
           synth.releaseAll();
@@ -200,6 +200,18 @@ export function voiceSound(part: Part, timbre: Timbre = 'normal'): {
 }
 
 /** Extra level of the recorded sound, so the chosen voice stands out. */
+/**
+ * Velocity of a mezzo-forte note, leaving room above it for f and ff (the
+ * score's loudness marks multiply it, see import/dynamics.ts).
+ */
+const SAMPLE_VELOCITY = 0.68;
+const SYNTH_VELOCITY = 0.64;
+
+/** Velocity of a note at a loudness gain (1 = mezzo-forte), at most 1. */
+export function noteVelocity(base: number, gain: number): number {
+  return Math.min(1, Math.max(0.05, base * gain));
+}
+
 /** Level of the highlighted voice's clarinet: 70 % of full amplitude. */
 export const LEAD_LEVEL_DB = Math.round(20 * Math.log10(0.7) * 10) / 10;
 

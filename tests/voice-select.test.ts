@@ -54,13 +54,15 @@ describe('short voice names', () => {
 describe('voice modes: sound and score', () => {
   const base = { voiceIds: ['S', 'A', 'T', 'B'], instrumentIds: ['Vn', 'Pno'], selected: [] as string[], mode: 'none' as VoiceMode, instrumentsOn: true };
 
-  it('plays and draws everything alike with no voice chosen, whatever the mode', () => {
+  it('plays every voice alike, instruments softer, with no voice chosen, whatever the mode', () => {
     for (const mode of ['none', 'highlight', 'only'] as const) {
       const choice = { ...base, mode };
       expect(shownPartIds(choice)).toBeNull();
       expect(emphasizedPartIds(choice)).toBeNull();
       expect(leadVoices(choice)).toEqual([]);
-      expect(Object.values(voiceMix(choice)).every((m) => !m.mute && m.gain === 0.8)).toBe(true);
+      const mix = voiceMix(choice);
+      expect(['S', 'A', 'T', 'B'].every((id) => !mix[id]!.mute && mix[id]!.gain === 0.8)).toBe(true);
+      expect(['Vn', 'Pno'].every((id) => !mix[id]!.mute && mix[id]!.gain === 0.52)).toBe(true); // 65 % of a voice
     }
   });
 
@@ -86,9 +88,9 @@ describe('voice modes: sound and score', () => {
   });
 
   it('mutes the instruments with their button, whatever the mode', () => {
-    expect(voiceMix({ ...base, instrumentsOn: false }).Pno).toEqual({ gain: 0.8, mute: true });
+    expect(voiceMix({ ...base, instrumentsOn: false }).Pno).toEqual({ gain: 0.52, mute: true });
     expect(voiceMix({ ...base, selected: ['T'], mode: 'highlight', instrumentsOn: false }).Vn).toEqual({ gain: 0.3, mute: true });
-    expect(voiceMix(base).Vn).toEqual({ gain: 0.8, mute: false });
+    expect(voiceMix(base).Vn).toEqual({ gain: 0.52, mute: false });
   });
 
   it('"only" draws only the chosen voice and silences the other voices, leaving the instruments playing', () => {
