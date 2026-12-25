@@ -412,3 +412,28 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   .save-prompt { left: calc(var(--side-width, 56px) + 8px); }
 }
 .reset-prefs { margin-top: 12px; min-height: 48px; }
+/* Computer (wide screen, mouse): the score takes the whole width and most
+   of the height; Minhas músicas and the conductor's tools are buttons in
+   the header instead of entries in the ⋮ menu; the bar is one row. */
+.desk-tools { display: none; }
+@media (min-width: 1024px) and (pointer: fine) {
+  .desk-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+  .desk-tool {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.45); background: transparent; color: #fff; font-size: 0.95rem; white-space: nowrap;
+  }
+  .desk-tool:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+  .desk-tool:disabled { opacity: 0.45; }
+  .desk-tool .icon { width: 20px; height: 20px; }
+  .menu .in-header { display: none; }
+  .app-header { padding-top: 4px; padding-bottom: 4px; }
+  main { max-width: none; padding: 6px 16px 0; }
+  .voice-picker { margin: 2px 0 4px; }
+  .voice-picker .chips > .chip, .control-row .control-button { min-height: 44px; }
+  .control-row .control-button { flex-direction: row; gap: 6px; }
+  .notation.panel { padding: 2px 4px; }
+  body.has-transport-bar { padding-bottom: var(--transport-height, 64px); }
+  .transport-bar { display: flex; align-items: center; gap: 16px; padding: 6px 16px; }
+  .transport-bar .seek-row { flex: 1; max-width: none; margin: 0; }
+  .transport-bar .transport { margin: 0; flex-wrap: nowrap; }
+}

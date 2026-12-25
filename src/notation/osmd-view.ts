@@ -76,6 +76,13 @@ function toPartSet(parts: string | string[] | null): Set<string> | null {
 }
 
 /** OSMD spacing, in its units of a tenth of a staff's height, for each layout. */
+/** Largest zoom of the flow line on a computer screen. */
+const MAX_DESKTOP_ZOOM = 1.8;
+/** A wide screen with a mouse, where the score box is tall. */
+function bigScreen(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches;
+}
+
 const PAGE_SPACING = { PageTopMargin: 5, PageBottomMargin: 5, StaffDistance: 7, BetweenStaffDistance: 5, MinSkyBottomDistBetweenStaves: 1 };
 const FLOW_SPACING = { PageTopMargin: 0.5, PageBottomMargin: 0.5, StaffDistance: 3, BetweenStaffDistance: 2.5, MinSkyBottomDistBetweenStaves: 0.5 };
 
@@ -189,8 +196,9 @@ export class NotationView {
   }
 
   /**
-   * Flow layout on a short screen (a phone turned sideways): shrink the line
-   * so every staff fits the score box's height, down to 55 % (42 % in a
+   * Flow layout: on a short screen (a phone turned sideways) shrink the line
+   * so every staff fits the score box's height; on a computer grow it, up
+   * to 1.8 times, to fill that height. Shrinking goes down to 55 % (42 % in a
    * short box, such as a phone held sideways).
    */
   private fitFlowHeight(): void {
@@ -198,7 +206,15 @@ export class NotationView {
     const limit = Number.parseFloat(getComputedStyle(this.container).maxHeight);
     if (!this.osmd || !svg || !Number.isFinite(limit) || limit <= 0) return;
     const height = svg.getBoundingClientRect().height;
-    if (height <= limit) return;
+    if (height <= limit) {
+      // On a computer the box is tall: draw the line larger to fill it.
+      const room = Math.floor((limit / height) * 0.97 * 100) / 100;
+      if (bigScreen() && room > 1.05) {
+        this.osmd.zoom = Math.min(MAX_DESKTOP_ZOOM, room);
+        this.osmd.render();
+      }
+      return;
+    }
     // A short box (a phone held sideways) may shrink further, so every staff
     // still fits its height.
     const floor = limit < 340 ? 0.42 : 0.55;
