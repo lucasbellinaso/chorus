@@ -1215,7 +1215,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       text: { open: t('shareFile.open'), intro: t('shareFile.intro'), hint: t('shareFile.hint') },
     });
     saveFile(new Blob([html], { type: 'text/html' }), shareFileName(state.score.title));
-    status.textContent = t('shareFile.saved');
+    status.textContent = `${t('shareFile.saved')} ${t('shareFile.howTo')}`;
   }
   shareFileItem.addEventListener('click', () => {
     closeMenu();
@@ -1286,7 +1286,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const file = fileInput.files?.[0];
     fileInput.value = '';
     if (!file) return;
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    await openFileBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+  });
+
+  /**
+   * Opens a score file: from "Abrir partitura", from Android's "Compartilhar
+   * > Chorus" (kept by the service worker) or from the computer's "Abrir com".
+   */
+  async function openFileBytes(bytes: Uint8Array, name: string): Promise<void> {
+    const file = { name };
     // A Chorus share page: open the score its link carries.
     if (isShareFile(bytes, file.name)) {
       const payload = scoreFromShareFile(new TextDecoder().decode(bytes));
@@ -1301,7 +1309,48 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       /* openScore reports the error below */
     }
     if (isMscz) status.textContent = t('open.msczConverting');
-    await loadBytes(bytes, file.name, { isDemo: false });
+    // A file someone sent, like a link: offer to keep it in Minhas músicas.
+    await loadBytes(bytes, file.name, { isDemo: false, fromLink: shared });
+  }
+  let shared = false;
+
+  /** A file shared to Chorus on Android waits in the service worker's cache. */
+  async function openSharedFile(): Promise<void> {
+    const params = new URLSearchParams(location.search);
+    params.delete('shared');
+    const search = params.toString();
+    history.replaceState(null, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
+    try {
+      const cache = await caches.open('chorus-share');
+      const response = await cache.match('shared-file');
+      if (!response) {
+        await openStart();
+        status.textContent = `${t('error.title')} ${t('shareTarget.nothing')}`;
+        return;
+      }
+      await cache.delete('shared-file');
+      const name = decodeURIComponent(response.headers.get('x-file-name') ?? 'partitura');
+      shared = true;
+      await openFileBytes(new Uint8Array(await response.arrayBuffer()), name);
+    } catch {
+      status.textContent = `${t('error.title')} ${t('shareTarget.nothing')}`;
+    } finally {
+      shared = false;
+    }
+  }
+  // Chrome on a computer: "Abrir com > Chorus" on a score file.
+  const launch = (window as unknown as { launchQueue?: { setConsumer(fn: (params: { files: Array<{ getFile(): Promise<File> }> }) => void): void } }).launchQueue;
+  launch?.setConsumer(async (params) => {
+    const handle = params.files[0];
+    if (!handle) return;
+    const file = await handle.getFile();
+    externalOpen = true;
+    shared = true;
+    try {
+      await openFileBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+    } finally {
+      shared = false;
+    }
   });
 
   /** Link for the score, or for some of its parts; the title slug names them. */
@@ -1405,7 +1454,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** The text that goes to the messaging app: title, composer and link. */
   function messageFor(link: string, partsLabel = ''): string {
-    return buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel);
+    return buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel, t('share.readMore'));
   }
 
   /** Sends a link with its message: share sheet, else clipboard, else shown. */
@@ -1774,7 +1823,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (hasScoreInFragment(location.hash)) void loadFragment(location.hash);
   });
 
+  // Set when a file comes from outside (Abrir com) while the app starts.
+  let externalOpen = false;
   if (options.hash && hasScoreInFragment(options.hash)) void loadFragment(options.hash);
+  else if (typeof caches !== 'undefined' && new URLSearchParams(location.search).has('shared')) void openSharedFile();
   else if (initial.score) void loadUrl(initial.score, false);
   else void openStart();
 
@@ -1791,6 +1843,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch {
       /* storage blocked */
     }
+    if (externalOpen) return;
     if (!last) return loadUrl(DEMO_SCORE_URL, true);
     // The list greets the singer, over the song used last.
     await openSong(last);

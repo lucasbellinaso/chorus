@@ -27,7 +27,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('chorus-') && key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('chorus-') && key !== CACHE && key !== SHARE_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -71,8 +71,37 @@ async function fromCacheThenRefresh(request, event) {
   return response ?? Response.error();
 }
 
+// Android "Compartilhar > Chorus" (Web Share Target): the score file, or a
+// message with a Chorus link, arrives here as a form. A file is kept for a
+// moment in its own cache and the app opens it from there; a link opens.
+const SHARE_CACHE = 'chorus-share';
+const LINK_IN_TEXT = /https?:\/\/\S*#(s[12]\.[A-Za-z0-9+/_-]+)/;
+
+async function receiveShare(request) {
+  const scope = self.registration.scope;
+  try {
+    const form = await request.formData();
+    const file = form.getAll('score').find((item) => typeof item === 'object' && item.size > 0);
+    if (file) {
+      const cache = await caches.open(SHARE_CACHE);
+      await cache.put('shared-file', new Response(file, { headers: { 'x-file-name': encodeURIComponent(file.name || 'partitura') } }));
+      return Response.redirect(`${scope}?shared=1`, 303);
+    }
+    const text = ['text', 'url', 'title'].map((key) => String(form.get(key) ?? '')).join(' ');
+    const link = LINK_IN_TEXT.exec(text);
+    if (link) return Response.redirect(`${scope}#${link[1]}`, 303);
+  } catch {
+    /* nothing usable was shared */
+  }
+  return Response.redirect(`${scope}?shared=0`, 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/share-target')) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;

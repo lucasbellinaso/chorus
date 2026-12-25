@@ -152,9 +152,12 @@ export const en = {
   'shareFile.split': 'Or download a file with the whole score (.html) and send it as a document',
   'shareFile.open': 'Open in Chorus',
   'shareFile.intro': 'A score to rehearse in Chorus. Tap the button to open it.',
-  'shareFile.hint': 'If the button does not open it, open this file in Chorus with "Open score".',
+  'shareFile.hint': 'Android with Chorus installed: in WhatsApp, press and hold this file, tap Share and choose Chorus. Or download it and open it in Chorus with "Open score".',
   'shareFile.saved': 'File saved. Send it as a document in WhatsApp or another app.',
   'shareFile.notChorus': 'This page is not a Chorus score.',
+  'shareTarget.nothing': 'Chorus received nothing it can open. Share the score file (.html, .musicxml, .mxl or .mscz).',
+  'shareFile.howTo': 'For singers on Android with Chorus installed: in WhatsApp, press and hold the file, tap Share and choose Chorus.',
+  'share.readMore': 'Tap *Read more* before opening the link.',
 } as const;
 
 export type MessageKey = keyof typeof en;
