@@ -140,6 +140,13 @@ export const en = {
   'instruments.playLabel': 'Play {part}',
   'instruments.show': 'Show in the score',
   'instruments.showLabel': 'Show {part} in the score',
+  'split.title': 'The score is too long for one link',
+  'split.text': 'Choose the voices and instruments for this link. You can send several links, one for each group.',
+  'split.send': 'Send this link',
+  'split.none': 'Tick at least one part.',
+  'split.fits': '{used} thousand of {max} thousand characters: it can be sent.',
+  'split.tooLong': '{used} thousand of {max} thousand characters: over the limit. Untick a part.',
+  'library.saveCurrent': 'Save the open song on this device',
 } as const;
 
 export type MessageKey = keyof typeof en;

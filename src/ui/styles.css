@@ -422,3 +422,13 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .instrument-toggle[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: #fff; text-decoration: none; font-weight: 700; }
 .instrument-toggle[aria-pressed='true']::before { content: '✓ '; }
 .instrument-toggle:disabled { opacity: 0.45; }
+/* Link too long: tick the parts that go in it, with its size as you tick. */
+.split-list { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
+.split-part { min-height: 48px; font-size: 1.05rem; }
+.split-size { font-weight: 700; margin: 8px 0; }
+.split-size.fits { color: var(--go); }
+.split-size.too-long { color: #b42318; }
+.split-send { min-height: 52px; width: 100%; justify-content: center; font-size: 1.05rem; background: var(--go); border-color: var(--go); color: #fff; font-weight: 700; }
+.split-send:disabled { opacity: 0.45; }
+.library-save-current { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; border-color: var(--go); border-width: 2px; }
+.library-save-current .icon, .menu-save-current .icon { color: var(--go); flex: none; }

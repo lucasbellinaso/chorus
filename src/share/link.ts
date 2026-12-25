@@ -12,13 +12,26 @@ export const LINK_PREFIX = 's1.';
  */
 export const MAX_LINK_LENGTH = 30000;
 
-const LAYOUT_ATTRIBUTES = ['default-x', 'default-y', 'relative-x', 'relative-y'];
-const DROPPED_ELEMENTS = ['print', 'defaults', 'credit', 'encoding', 'supports', 'miscellaneous'];
+/** Positions, sizes and looks that Chorus works out itself when it draws. */
+const LAYOUT_ATTRIBUTES = [
+  'default-x', 'default-y', 'relative-x', 'relative-y', 'width', 'color', 'font-family', 'font-size', 'font-style',
+  'font-weight', 'halign', 'valign', 'justify', 'enclosure', 'bezier-x', 'bezier-y', 'bezier-x2', 'bezier-y2',
+  'line-length', 'dash-length', 'space-length', 'line-height', 'letter-spacing', 'dir',
+];
+/** Blocks that hold only page layout, credits, the editor's details or MIDI set-up. */
+const DROPPED_ELEMENTS = [
+  'print', 'defaults', 'credit', 'encoding', 'supports', 'miscellaneous', 'source', 'relation',
+  'part-name-display', 'part-abbreviation-display', 'score-instrument', 'virtual-instrument', 'instrument',
+  'midi-device', 'midi-channel', 'midi-bank', 'midi-unpitched', 'volume', 'pan', 'elevation', 'play',
+  'staff-layout', 'system-layout', 'page-layout', 'measure-layout', 'appearance', 'instrument-sound', 'offset-x',
+];
 
 /**
  * Removes what does not change the music: comments, the DOCTYPE, whitespace
- * between tags, page-layout positions and print/credit blocks. Notes, lyrics,
- * tempo, repeats and rights stay. Chorus lays the score out itself anyway.
+ * between tags, page-layout positions, sizes, colours and fonts, print and
+ * credit blocks, the editor's details and MIDI set-up other than the
+ * program. Notes, lyrics, dynamics, tempo, keys, repeats, stems, beams and
+ * rights stay. Chorus lays the score out itself anyway.
  */
 export function minifyMusicXml(xml: string): string {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -31,7 +44,11 @@ export function minifyMusicXml(xml: string): string {
     else if (node.nodeType === 1) {
       const el = node as Element;
       if (DROPPED_ELEMENTS.includes(el.localName)) remove.push(el);
-      else for (const attr of LAYOUT_ATTRIBUTES) el.removeAttribute(attr);
+      else {
+        for (const attr of LAYOUT_ATTRIBUTES) el.removeAttribute(attr);
+        // Ids that only tie MIDI set-up and words to the layout; parts keep theirs.
+        if (el.localName !== 'score-part' && el.localName !== 'part') el.removeAttribute('id');
+      }
     }
   }
   for (const node of remove) node.parentNode?.removeChild(node);
@@ -80,6 +97,22 @@ export function fromBase64Url(text: string): Uint8Array {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
+}
+
+/**
+ * The score with only some of its parts (by MusicXML part id), for a link
+ * that would be too long with all of them.
+ */
+export function keepParts(xml: string, partIds: readonly string[]): string {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length > 0) throw new ImportError('not-xml');
+  const keep = new Set(partIds);
+  for (const el of [...Array.from(doc.getElementsByTagName('score-part')), ...Array.from(doc.getElementsByTagName('part'))]) {
+    if (!keep.has(el.getAttribute('id') ?? '')) el.parentNode?.removeChild(el);
+  }
+  // Brackets and braces that no longer group anything would point at missing parts.
+  for (const group of Array.from(doc.getElementsByTagName('part-group'))) group.parentNode?.removeChild(group);
+  return new XMLSerializer().serializeToString(doc);
 }
 
 /** Compresses MusicXML into the text that goes after "#". */
@@ -138,9 +171,12 @@ export function titleSlug(title: string): string {
  * previews do not read), so the piece's name goes in the message, in bold
  * for WhatsApp (*text*), with the composer below when known.
  */
-export function shareMessage(title: string, composer: string, link: string, lead: string): string {
+export function shareMessage(title: string, composer: string, link: string, lead: string, parts = ''): string {
   const lines = [];
-  if (title.trim()) lines.push(`*${title.trim().replace(/\*/g, '')}*`);
+  const name = title.trim() ? `*${title.trim().replace(/\*/g, '')}*` : '';
+  // A link with only some parts says which: "*Ave Verum* — Soprano e Contralto".
+  const heading = [name, parts.trim()].filter(Boolean).join(' — ');
+  if (heading) lines.push(heading);
   if (composer.trim()) lines.push(composer.trim());
   lines.push(`${lead} ${link}`);
   return lines.join('\n');
