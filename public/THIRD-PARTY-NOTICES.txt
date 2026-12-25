@@ -834,7 +834,7 @@ freely, subject to the following restrictions:
 ------------------------------------------------------------------------------
 Recorded instrument sounds (samples/) - MuseScore_General SoundFont, MIT
 ------------------------------------------------------------------------------
-The piano, choir, organ and strings sounds in samples/ were rendered from
+The piano, choir, organ, strings and clarinet sounds in samples/ were rendered from
 MuseScore_General 0.2 ("MS Basic.sf3" in the MuseScore repository).
 
 FluidR3 (original version) by Frank Wen Copyright (c) 2000-02

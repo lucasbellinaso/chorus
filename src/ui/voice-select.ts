@@ -105,7 +105,7 @@ export function toggleMode(mode: VoiceMode, tapped: Exclude<VoiceMode, 'none'>):
 /**
  * Volume and mute of every part. "highlight" brings the chosen voices
  * forward and sets the other voices and the instruments softer, so the
- * chosen voice's piano does not blend into a piano accompaniment. "only"
+ * chosen voice stands out over the accompaniment. "only"
  * silences the other voices and keeps the instruments at their usual level,
  * as the only accompaniment left. The instruments' own button mutes them.
  */
@@ -121,7 +121,7 @@ export function voiceMix(choice: VoiceChoice): Record<string, { gain: number; mu
   return out;
 }
 
-/** Voices that get the lead (piano) sound. */
+/** Voices that get the lead (clarinet) sound. */
 export function leadVoices(choice: VoiceChoice): string[] {
   return activeMode(choice) === 'none' ? [] : [...choice.selected];
 }

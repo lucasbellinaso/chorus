@@ -15,11 +15,11 @@ describe('recorded sounds', () => {
   it('plays voices with the choir, the chosen voice with the piano, and accompaniment by family', () => {
     expect(sampleKindFor(part('voice'), 'normal')).toBe('choir');
     expect(sampleKindFor(part('voice'), 'background')).toBe('choir');
-    expect(sampleKindFor(part('voice'), 'lead')).toBe('piano');
+    expect(sampleKindFor(part('voice'), 'lead')).toBe('clarinet');
     expect(sampleKindFor(part('instrument', 'organ'), 'normal')).toBe('organ');
     expect(sampleKindFor(part('instrument', 'strings'), 'lead')).toBe('strings');
     expect(sampleKindFor(part('instrument', 'other'), 'normal')).toBe('piano');
-    expect(kindsFor([part('voice')]).sort()).toEqual(['choir', 'piano']);
+    expect(kindsFor([part('voice')]).sort()).toEqual(['choir', 'clarinet']);
   });
 
   it('downloads only the files around the piece range', () => {

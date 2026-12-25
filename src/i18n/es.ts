@@ -30,7 +30,7 @@ export const es: Messages = {
   'voice.instruments': 'Instrumentos',
   'voice.instrumentsLabel': 'Tocar y mostrar los instrumentos',
   'voice.highlight': 'Destacar mi voz',
-  'voice.highlightLabel': 'Destacar la voz elegida: sonido de piano al centro, las otras más bajas',
+  'voice.highlightLabel': 'Destacar la voz elegida: sonido de clarinete al centro, las otras voces y los instrumentos más bajos',
   'voice.onlyMineShort': 'Solo mi voz',
   'voice.modeLabel': 'Qué hacer con tu voz',
   'voiceName.soprano': 'Soprano',
