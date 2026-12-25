@@ -19,10 +19,11 @@ import {
   type PlaybackTimeline,
 } from '../timeline/timeline';
 import { deviceLibrary, type SavedSong } from '../library/library';
+import { clearPreferences, loadPreferences, matchVoice, savePreferences } from './preferences';
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials } from './voice-select';
+import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -95,11 +96,13 @@ export interface TrainerOptions {
 
 export function mountTrainer(root: HTMLElement, options: TrainerOptions): Trainer {
   const initial = parseSettings(options.search);
+  // What this singer likes, remembered on the phone across songs.
+  let prefs = loadPreferences();
   const state: State = {
     mix: {},
     voices: [],
-    instrumentsOn: true,
-    metronome: { ...DEFAULT_METRONOME },
+    instrumentsOn: prefs.instrumentsOn ?? true,
+    metronome: { ...DEFAULT_METRONOME, ...prefs.metronome },
     mode: 'none',
     layout: 'flow',
     transpose: 0,
@@ -228,6 +231,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const mixerRows = el('div', { class: 'mixer-rows' });
   const soundNote = el('p', { class: 'hint' });
   mixer.append(mixerTitle, mixerRows, soundNote);
+  // Forget the voice and settings remembered across songs.
+  const resetPrefs = el('button', { type: 'button', class: 'button reset-prefs' });
+  const resetPrefsNote = el('p', { class: 'hint', 'aria-live': 'polite' });
+  mixer.append(resetPrefs, resetPrefsNote);
   settingsSheet.append(settingsHead, practice, mixer);
 
   // Minhas músicas: a sheet like the settings, one big row per song.
@@ -375,12 +382,17 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     state.mode = modeAfterVoiceTap(before, state.voices, state.mode);
     applyVoiceChoice();
     saveSettings();
+    // The voice tapped on becomes the one chosen first in other songs.
+    const part = state.voices.includes(partId) ? voiceParts().find((p) => p.id === partId) : undefined;
+    if (part) prefs = savePreferences({ voice: { kind: voiceKind(part.name), name: part.name } });
+    else if (state.voices.length === 0) prefs = savePreferences({ voice: undefined });
   }
 
   /** Tap on "Destacar minha voz" or "Só a minha voz". */
   function selectMode(tapped: Exclude<VoiceMode, 'none'>): void {
     state.mode = toggleMode(state.mode, tapped);
     applyVoiceChoice();
+    if (state.mode !== 'none') prefs = savePreferences({ mode: state.mode });
   }
 
   /** Applies the voices and mode to the sound and the score. */
@@ -595,6 +607,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function setMetronome(change: Partial<MetronomeSettings>): void {
     state.metronome = { ...state.metronome, ...change };
+    prefs = savePreferences({ metronome: { on: state.metronome.on, gain: state.metronome.gain } });
     state.player?.setMetronome(change);
   }
 
@@ -770,6 +783,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setIcon(settingsClose, 'close', t('settings.close'));
     mixerTitle.textContent = t('mixer.title');
     soundNote.textContent = t('player.soundNote');
+    resetPrefs.textContent = t('prefs.reset');
     renderTranspose();
     renderLayout();
     renderVoices();
@@ -999,7 +1013,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     renderVoices();
   });
 
-  instrumentsButton.addEventListener('click', () => setInstruments(!state.instrumentsOn));
+  resetPrefs.addEventListener('click', () => {
+    clearPreferences();
+    prefs = {};
+    setMetronome({ ...DEFAULT_METRONOME });
+    clearPreferences(); // setMetronome stored the default again
+    if (!state.instrumentsOn) setInstruments(true);
+    renderTransport();
+    resetPrefsNote.textContent = t('prefs.resetDone');
+  });
+  instrumentsButton.addEventListener('click', () => {
+    setInstruments(!state.instrumentsOn);
+    prefs = savePreferences({ instrumentsOn: state.instrumentsOn });
+  });
 
   highlightButton.addEventListener('click', () => selectMode('highlight'));
   onlyMineButton.addEventListener('click', () => selectMode('only'));
@@ -1188,13 +1214,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.mix = {};
       state.voices = [];
       state.mode = 'none';
-      state.instrumentsOn = true;
+      state.instrumentsOn = prefs.instrumentsOn ?? true;
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
       abStart = null;
       applyPending(score);
       if (state.player) await prepareSounds(state.player);
       state.player?.load(state.timeline, score.parts);
-      for (const part of score.parts) state.player?.setMix(part.id, state.mix[part.id] ?? { ...DEFAULT_MIX });
+      // Every part at its level for the mode (instruments softer than the
+      // voices, or muted if the singer turned them off).
+      applyVoiceMix();
+      for (const part of score.parts) state.player?.setMix(part.id, getMix(part.id));
       state.player?.setLeadVoices(leadVoices(voiceChoice()));
       applyLoop();
       status.textContent = '';
@@ -1204,11 +1233,26 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       saveSettings();
       if (!info.isDemo) await rememberSong(score, xml, info.song);
       else savePrompt.hidden = true;
+      applyPreferredVoice(score);
     } catch (error) {
       console.error(error);
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
       renderStatic();
     }
+  }
+
+  /**
+   * With no voice from the link or the song's saved choices, chooses the
+   * singer's usual voice (a tenor gets Tenor) and what it does.
+   */
+  function applyPreferredVoice(score: Score): void {
+    if (state.voices.length > 0) return;
+    const id = matchVoice(score.parts.filter((p) => p.kind !== 'instrument'), prefs.voice);
+    if (!id) return;
+    state.voices = [id];
+    state.mode = prefs.mode ?? 'highlight';
+    applyVoiceChoice();
+    saveSettings();
   }
 
   /** Applies voice and loop from the address once, to the first score that loads. */

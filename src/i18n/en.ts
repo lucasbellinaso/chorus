@@ -132,6 +132,8 @@ export const en = {
   'library.save': 'Save',
   'library.notNow': 'Not now',
   'library.saved': 'Song saved on your phone, in My songs.',
+  'prefs.reset': 'Restore defaults',
+  'prefs.resetDone': 'Done. The app no longer remembers your voice and settings for new songs.',
 } as const;
 
 export type MessageKey = keyof typeof en;
