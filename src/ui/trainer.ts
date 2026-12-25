@@ -442,6 +442,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     state.player?.setLeadVoices(leadVoices(voiceChoice()));
     state.view?.emphasizePart(emphasized());
     applyPartView();
+    state.view?.followParts(state.voices);
     renderMixer();
     renderVoices();
     rememberChoices();
@@ -641,6 +642,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     await state.view.setLayout(layout);
     state.view.emphasizePart(emphasized());
     state.view.showOnlyPart(shownParts());
+    state.view.followParts(state.voices);
     notationStatus.textContent = '';
     lastMeasure = -1;
     renderHighlight();
@@ -1468,6 +1470,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.view.emphasizePart(emphasized());
       state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
       state.view.showOnlyPart(shownParts());
+      state.view.followParts(state.voices);
       notationStatus.textContent = '';
     } catch (error) {
       console.error(error);
