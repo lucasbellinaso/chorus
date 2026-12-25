@@ -71,5 +71,8 @@ export const pt: Messages = {
   'error.mxl-no-score': 'Nenhuma partitura foi encontrada dentro do arquivo compactado.',
   'error.unknown-format': 'O Chorus não reconhece este tipo de arquivo. Use MusicXML (.musicxml, .xml ou .mxl).',
   'error.network': 'Não foi possível baixar a partitura.',
+  'debug.fps': '{fps} quadros/s · pior quadro {worst} ms · nosso código ≤ {js} ms · relógio parado {steps} · atraso {errPx} px ({errMs} ms)',
   'error.audio': 'Não foi possível iniciar o áudio neste aparelho.',
+  'error.audioBlocked': 'Este navegador não deixou o som começar. Toque em tocar de novo ou abra o Chorus no Chrome ou em outro navegador.',
+  'error.animation': 'A partitura parou de acompanhar a música por causa de um erro:',
 };

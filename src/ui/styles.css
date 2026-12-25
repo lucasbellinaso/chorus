@@ -157,10 +157,16 @@ body.has-transport-bar { padding-bottom: 120px; }
 .sheet.flow > div { will-change: transform; }
 /* Sounding syllable: bold and coloured. */
 .sheet .chorus-active text, .sheet text.chorus-active { fill: #0b7a46; font-weight: 700; }
-/* Flow layout: notes and syllables that have passed the playhead turn lighter. */
-.sheet .chorus-played { opacity: 0.35; }
-.sheet .chorus-dimmed.chorus-played { opacity: 0.18; }
-.sheet .chorus-active.chorus-played { opacity: 1; } /* a long note still sounding stays strong */
+/* Flow layout: what has passed the playhead is seen through a light veil, so
+   played notes look lighter without repainting the score on every frame. */
+.sheet-frame.flow::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; z-index: 1;
+  background: linear-gradient(to right, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.55) 85%, rgba(255, 255, 255, 0.25));
+  pointer-events: none;
+}
+.sheet-frame.flow .playhead { z-index: 2; }
+/* The moving drawing gets its own compositor layer; the box clips it. */
+.sheet.flow { contain: layout paint; }
 /* Icon transport buttons: large touch targets, icon in the button's colour. */
 .transport-bar .transport .icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; min-height: 48px; padding: 6px 10px; }
 .transport-bar .transport .play.icon-button { min-width: 84px; }
@@ -171,3 +177,4 @@ body.has-transport-bar { padding-bottom: 120px; }
   .transport-bar .transport .icon-button { min-width: 44px; padding: 6px; }
   .transport-bar .transport .play.icon-button { min-width: 64px; }
 }
+.fps-box { position: fixed; top: max(4px, env(safe-area-inset-top)); right: 4px; z-index: 20; background: rgba(0, 0, 0, 0.75); color: #fff; font: 12px/1.3 ui-monospace, monospace; padding: 4px 6px; border-radius: 6px; pointer-events: none; }

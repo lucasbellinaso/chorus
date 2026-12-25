@@ -3,7 +3,7 @@
 // selection and the per-voice mixer. Audio timing lives in the Player; this
 // module only reads its position to update the page.
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
-import { Player, type AudioBackend } from '../audio/player';
+import { AudioBlockedError, Player, unlockAudio, type AudioBackend } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore } from '../import';
 import type { NotationLayout, NotationView } from '../notation/osmd-view';
@@ -11,7 +11,7 @@ import type { Score } from '../model/score';
 import {
   buildTimeline,
   eventStartMs,
-  eventsAt,
+  activeEventsUntil,
   loopRangeForMeasures,
   measureInstanceAt,
   stepMeasure,
@@ -71,7 +71,8 @@ export interface TrainerOptions {
   search: string;
   /** Page address fragment; a score link carries the score here. */
   hash?: string;
-  backend?: () => Promise<AudioBackend>;
+  /** Builds the audio backend; context is an AudioContext unlocked in the tap. */
+  backend?: (context?: AudioContext) => Promise<AudioBackend>;
   /** Called with the new query string and fragment when they should change. */
   onAddressChange?: (search: string, hash: string) => void;
 }
@@ -91,7 +92,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     seeking: false,
   };
   let pending: RehearsalSettings | undefined = initial; // applied once the score loads
-  const createBackend = options.backend ?? (async () => (await import('../audio/tone-backend')).createToneBackend());
+  const createBackend = options.backend ?? (async (context?: AudioContext) => (await import('../audio/tone-backend')).createToneBackend(context));
 
   // ---- Elements -----------------------------------------------------------
   const header = el('section', { class: 'score-header' });
@@ -183,7 +184,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   buttons.append(stopButton, prevButton, playButton, nextButton, loopQuick);
   bar.append(seekRow, buttons);
 
-  root.replaceChildren(header, voiceSection, notation, practice, mixer, bar);
+  // Diagnostics for testing on a phone: ?debug=fps shows frame rate, the
+  // slowest frame and how often the score position moved back or stood still
+  // while playing, measured over the last second.
+  const debugFps = new URLSearchParams(options.search).get('debug') === 'fps';
+  const fpsBox = el('div', { class: 'fps-box', 'aria-hidden': 'true' });
+  root.replaceChildren(header, voiceSection, notation, practice, mixer, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -389,19 +395,32 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     return state.player?.positionMs ?? restMs;
   }
 
+  // Text and slider are written only when they change: a write per frame
+  // forces the phone to lay out and repaint the bar 60 times a second.
+  let shownPosition = '';
+  let shownMeasure = '';
   function renderPosition(): void {
     const total = state.timeline?.durationMs ?? 0;
     const current = Math.min(currentMs(), total);
-    position.textContent = t('player.position', { current: formatTime(current), total: formatTime(total) });
-    if (!state.seeking) seek.value = String(Math.round(current));
+    const key = `${Math.floor(current / 1000)}|${Math.floor(total / 1000)}`;
+    if (key !== shownPosition) {
+      shownPosition = key;
+      position.textContent = t('player.position', { current: formatTime(current), total: formatTime(total) });
+    }
+    if (!state.seeking && Math.abs(Number(seek.value) - current) >= 100) seek.value = String(Math.round(current));
     if (state.timeline && state.score) {
       const instance = state.timeline.measures[measureInstanceAt(state.timeline, current)];
       const measure = instance ? state.score.measures[instance.measureIndex] : undefined;
-      measureLabel.textContent = measure ? t('measure.current', { number: measure.number || String(measure.index + 1) }) : '';
+      const key = measure ? String(measure.index) : '';
+      if (key !== shownMeasure) {
+        shownMeasure = key;
+        measureLabel.textContent = measure ? t('measure.current', { number: measure.number || String(measure.index + 1) }) : '';
+      }
     }
   }
 
   function renderStatic(): void {
+    shownPosition = shownMeasure = ''; // texts may be in a new language
     title.textContent = state.score?.title || (state.score ? '' : t('score.loading'));
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
     notice.textContent = state.isDemo ? t('score.demoNotice') : state.fromLink ? t('share.fromLink') : '';
@@ -425,6 +444,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   // ---- Playback loop ------------------------------------------------------
   let lastMeasure = -1;
+  // Sounding events and the time span in which they stay the same.
+  let active: { ids: string[]; fromMs: number; untilMs: number; timeline?: PlaybackTimeline } = { ids: [], fromMs: 0, untilMs: -1 };
   function renderHighlight(): void {
     const { timeline, player, view } = state;
     if (!timeline || !view) return;
@@ -433,12 +454,17 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     // else (paused, or moved with the bar buttons) show where we are.
     if (!player?.playing && ms === 0) {
       view.highlight([]);
+      active = { ids: [], fromMs: 0, untilMs: -1 };
       view.setFlowPosition(0);
       lastMeasure = -1;
       return;
     }
-    view.highlight(eventsAt(timeline, ms).map((e) => e.eventId));
-    view.setFlowPosition(ms);
+    if (!(ms >= active.fromMs && ms < active.untilMs) || active.timeline !== timeline) {
+      const found = activeEventsUntil(timeline, ms);
+      active = { ...found, timeline, ids: found.events.map((e) => e.eventId) };
+      view.highlight(active.ids);
+    }
+    view.setFlowPosition(ms, player?.playing ? player.tempoFactor : 0);
     const measure = measureInstanceAt(timeline, ms);
     if (measure !== lastMeasure) {
       lastMeasure = measure;
@@ -447,12 +473,54 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   let frame = 0;
+  let animationError = false;
+  const stats = { since: 0, frames: 0, worst: 0, last: 0, lastMs: -1, steps: 0, errPx: 0, errMs: 0, js: 0 };
+  function measureFrame(): void {
+    const now = performance.now();
+    if (stats.last) {
+      stats.frames++;
+      stats.worst = Math.max(stats.worst, now - stats.last);
+    } else stats.since = now;
+    stats.last = now;
+    const ms = currentMs();
+    if (stats.lastMs >= 0 && ms <= stats.lastMs) stats.steps++; // stood still or went back
+    stats.lastMs = ms;
+    const error = state.view?.trackingError;
+    if (error && Math.abs(error.px) > Math.abs(stats.errPx)) Object.assign(stats, { errPx: error.px, errMs: error.ms });
+    if (now - stats.since >= 1000) {
+      fpsBox.textContent = t('debug.fps', {
+        fps: Math.round((stats.frames * 1000) / (now - stats.since)),
+        worst: Math.round(stats.worst),
+        steps: stats.steps,
+        errPx: stats.errPx.toFixed(1),
+        errMs: Math.round(stats.errMs),
+        js: stats.js.toFixed(1),
+      });
+      Object.assign(stats, { since: now, frames: 0, worst: 0, steps: 0, errPx: 0, errMs: 0, js: 0 });
+    }
+  }
+
   function tick(): void {
-    renderPosition();
-    renderHighlight();
+    const jsStart = debugFps ? performance.now() : 0;
+    if (debugFps) measureFrame();
+    // An error here must not stop the loop (the score would freeze while the
+    // music goes on); show it once so it can be reported.
+    try {
+      renderPosition();
+      renderHighlight();
+    } catch (error) {
+      if (!animationError) {
+        animationError = true;
+        console.error(error);
+        status.textContent = `${t('error.animation')} ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    if (debugFps) stats.js = Math.max(stats.js, performance.now() - jsStart);
     if (state.player?.playing) frame = requestAnimationFrame(tick);
     else {
       frame = 0;
+      stats.last = 0;
+      stats.lastMs = -1;
       renderTransport();
     }
   }
@@ -470,9 +538,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     lastMeasure = -1; // reveal the sounding notes again once the page has moved
   }
 
-  async function ensurePlayer(): Promise<Player> {
+  async function ensurePlayer(context?: AudioContext): Promise<Player> {
     if (state.player) return state.player;
-    const player = new Player(await createBackend());
+    const player = new Player(await createBackend(context));
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
     player.setTempo(state.tempo / 100);
@@ -488,23 +556,26 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   async function togglePlay(): Promise<void> {
-    if (!state.timeline) return;
+    if (!state.timeline || state.starting) return;
     try {
       if (state.player?.playing) {
         state.player.pause();
       } else {
-        state.starting = !state.player;
+        // Unlock audio now, inside the tap, before anything is awaited.
+        const context = state.player ? undefined : unlockAudio();
+        state.starting = true;
         renderTransport();
-        const player = await ensurePlayer();
+        const player = await ensurePlayer(context);
         await player.play();
         state.starting = false;
+        status.textContent = '';
         bringScoreIntoView();
         if (!frame) frame = requestAnimationFrame(tick);
       }
     } catch (error) {
       console.error(error);
       state.starting = false;
-      status.textContent = t('error.audio');
+      status.textContent = error instanceof AudioBlockedError ? t('error.audioBlocked') : t('error.audio');
     }
     renderTransport();
   }

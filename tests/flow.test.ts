@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { toNumber } from '../src/model/rational';
-import { buildFlowTrack, flowOffset, flowX, playedCount, type MeasureSpan } from '../src/notation/flow';
+import { FlowFollower, buildFlowTrack, flowOffset, flowSpeed, flowX, type MeasureSpan } from '../src/notation/flow';
 import { buildTimeline } from '../src/timeline/timeline';
 import { scoreXml } from './helpers';
 
@@ -88,11 +88,118 @@ describe('Flow Mode track', () => {
     expect(flowX({ times: [], xs: [] }, 5)).toBe(0);
   });
 
-  it('counts the notes already past the playhead', () => {
-    const xs = [10, 20, 30, 40].map((x) => ({ x }));
-    expect(playedCount(xs, 5)).toBe(0);
-    expect(playedCount(xs, 30)).toBe(2); // the note under the line is not played yet
-    expect(playedCount(xs, 33)).toBe(3);
-    expect(playedCount(xs, 1000)).toBe(4);
+  it('never jumps at a barline, also after a rest', () => {
+    const rest = (d: number) => `<note><rest/><duration>${d}</duration></note>`;
+    const xml = scoreXml([
+      { id: 'P1', name: 'S', measures: `${first(1)}${note(2)}${rest(2)}</measure><measure number="2">${note(4)}</measure><measure number="3">${rest(1)}${note(3)}</measure>` },
+      { id: 'P2', name: 'A', measures: `${first(1)}${rest(4)}</measure><measure number="2">${rest(2)}${note(2, 'A')}</measure><measure number="3">${note(4, 'E')}</measure>` },
+    ]);
+    const { track, timeline } = layout(xml);
+    // Sample every 5 ms: between two samples the score moves at most a few px.
+    let previous = flowX(track, 0);
+    let biggest = 0;
+    for (let ms = 5; ms <= timeline.durationMs; ms += 5) {
+      const x = flowX(track, ms);
+      biggest = Math.max(biggest, Math.abs(x - previous));
+      expect(x).toBeGreaterThanOrEqual(previous - 1e-9);
+      previous = x;
+    }
+    expect(biggest).toBeLessThan(1);
+  });
+
+  it('reaches every drawn note at the moment it starts, with speed changing gradually', () => {
+    const xml = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
+    const { track, timeline, eventX } = layout(xml);
+    // Every onset: the leftmost notehead starting then is under the playhead.
+    const leftmost = new Map<number, number>();
+    for (const e of timeline.events) {
+      const x = eventX.get(e.eventId)!;
+      leftmost.set(e.startMs, Math.min(leftmost.get(e.startMs) ?? Infinity, x));
+    }
+    for (const [ms, x] of leftmost) expect(flowX(track, ms)).toBeCloseTo(x, 6);
+    // Speed just before and just after each key point (no repeats here):
+    // continuous, unlike straight lines between notes.
+    const speed = (ms: number) => (flowX(track, ms + 0.5) - flowX(track, ms - 0.5)) / 1;
+    let worst = 0;
+    for (const t of track.times.slice(1, -1)) worst = Math.max(worst, Math.abs(speed(t - 2) - speed(t + 2)));
+    const typical = (track.xs[track.xs.length - 1]! - track.xs[0]!) / timeline.durationMs;
+    expect(worst).toBeLessThan(typical * 0.2);
+  });
+});
+
+describe('closed-loop follower', () => {
+  const xml = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
+  const { track, timeline } = layout(xml);
+
+  // Simulates a phone: frames of uneven length (some dropped) and an audio
+  // clock that only advances in 23 ms steps, at a rehearsal tempo factor.
+  function run(tempo: number) {
+    const follower = new FlowFollower();
+    const out: Array<{ wall: number; trueMs: number; x: number; v: number }> = [];
+    let wall = 0;
+    let frame = 0;
+    while (wall < (timeline.durationMs / tempo) * 0.98) {
+      frame++;
+      const dt = frame % 37 === 0 ? 50 : frame % 2 ? 15 : 18.4; // ms, with a dropped frame now and then
+      wall += dt;
+      const trueMs = wall * tempo;
+      const heardMs = Math.floor(trueMs / 23) * 23; // coarse audio clock
+      const x = follower.step(flowX(track, heardMs), flowSpeed(track, heardMs) * tempo * 1000, dt / 1000);
+      out.push({ wall, trueMs, x, v: follower.v });
+    }
+    return { out, follower };
+  }
+
+  for (const tempo of [1, 0.6]) {
+    it(`keeps notes on the playhead within a few pixels at tempo ${tempo * 100} %`, () => {
+      const { out } = run(tempo);
+      let worst = 0;
+      for (const p of out.slice(10)) worst = Math.max(worst, Math.abs(p.x - flowX(track, p.trueMs)));
+      expect(worst).toBeLessThan(4);
+    });
+  }
+
+  it('changes speed only through bounded acceleration (no jumps in speed)', () => {
+    const { out, follower } = run(1);
+    for (let k = 1; k < out.length; k++) {
+      const dt = (out[k]!.wall - out[k - 1]!.wall) / 1000;
+      expect(Math.abs(out[k]!.v - out[k - 1]!.v)).toBeLessThanOrEqual(follower.settings.maxAccel * dt + 1e-6);
+    }
+  });
+
+  it('jumps instead of chasing after a seek or a long pause', () => {
+    const follower = new FlowFollower();
+    follower.step(100, 50, 0.016);
+    expect(follower.step(900, 50, 0.016)).toBe(900); // seek: far away
+    follower.step(905, 50, 0.016);
+    expect(follower.step(910, 50, 1)).toBe(910); // tab was hidden for a second
+  });
+
+  it('settles on a step without overshoot and never moves backwards', () => {
+    for (const step of [5, 30, 79]) {
+      const follower = new FlowFollower();
+      follower.reset(0);
+      let previous = 0;
+      for (let k = 0; k < 120; k++) {
+        const x = follower.step(step, 0, 1 / 60);
+        expect(x).toBeLessThanOrEqual(step + 1e-9);
+        expect(x).toBeGreaterThanOrEqual(previous - 1e-9);
+        expect(follower.v).toBeGreaterThanOrEqual(0);
+        previous = x;
+      }
+      expect(previous).toBeGreaterThan(step - 0.5); // and it gets there (within 2 s)
+    }
+  });
+
+  it('catches up with a moving line from behind without passing it', () => {
+    const follower = new FlowFollower();
+    follower.reset(0, 0);
+    let ref = 40;
+    for (let k = 0; k < 120; k++) {
+      ref += 120 / 60; // line moving at 120 px/s
+      const x = follower.step(ref, 120, 1 / 60);
+      expect(x).toBeLessThanOrEqual(ref + 1e-9);
+    }
+    expect(ref - follower.x).toBeLessThan(0.5);
   });
 });
