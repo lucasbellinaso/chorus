@@ -23,7 +23,7 @@ import { clearPreferences, loadPreferences, matchVoice, savePreferences } from '
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
+import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -331,6 +331,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // column at the left (see styles.css).
   const sideQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape) and (max-height: 500px)') : null;
   const isSideLayout = () => sideQuery?.matches === true;
+  const deskQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1024px) and (pointer: fine)') : null;
+  const isDeskLayout = () => deskQuery?.matches === true;
   setBarHeight();
   // The score box takes the height left between its top and the bar, so the
   // page itself does not scroll; in flow layout the score is then zoomed so
@@ -355,8 +357,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
   let lastVoiceWidth = 0;
   let lastSide = isSideLayout();
+  let lastDesk = isDeskLayout();
   const onLayoutChange = () => {
-    if (isSideLayout() !== lastSide) {
+    if (isSideLayout() !== lastSide || isDeskLayout() !== lastDesk) {
+      lastDesk = isDeskLayout();
       lastSide = isSideLayout();
       fitVoiceNames();
     }
@@ -613,8 +617,29 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         continue;
       }
       button.textContent = name;
-      if (button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = shortPartName(name);
+      if (!isDeskLayout() && button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = shortPartName(name);
     }
+    // Computer: buttons as wide as their names, on the controls' row. When
+    // they don't fit one row, shorter names first; two rows only if still needed.
+    if (isDeskLayout() && voiceRows() > 1) {
+      // Long names (over 12 letters) first, all together so they match;
+      // then every name, if the row still doesn't fit.
+      const buttons = [...voiceButtons.querySelectorAll<HTMLButtonElement>('button[data-name]')];
+      for (const long of [true, false]) {
+        if (voiceRows() <= 1) break;
+        for (const button of buttons) {
+          const name = button.dataset.name ?? '';
+          if (!long || name.length > 12) button.textContent = compactPartName(name);
+        }
+      }
+    }
+  }
+
+  /** Rows the voice buttons take now. */
+  function voiceRows(): number {
+    const tops = new Set<number>();
+    for (const button of voiceButtons.querySelectorAll<HTMLElement>('button')) if (button.offsetParent) tops.add(button.offsetTop);
+    return tops.size;
   }
 
   function renderLayout(): void {

@@ -430,6 +430,10 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   main { max-width: none; padding: 6px 16px 0; }
   .voice-picker { margin: 2px 0 4px; }
   .voice-picker .chips > .chip, .control-row .control-button { min-height: 44px; }
+  /* Voices as wide as their names, on the same row as the controls. */
+  .voice-picker .chips { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; }
+  .voice-picker .chips > .chip { flex: 1 1 auto; padding: 4px 14px; }
+  .voice-picker .control-row { flex: none; }
   .control-row .control-button { flex-direction: row; gap: 6px; }
   .notation.panel { padding: 2px 4px; }
   body.has-transport-bar { padding-bottom: var(--transport-height, 64px); }
