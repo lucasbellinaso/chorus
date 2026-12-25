@@ -3,6 +3,7 @@
 // selection and the per-voice mixer. Audio timing lives in the Player; this
 // module only reads its position to update the page.
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
+import { keepAudible, releaseAudible } from '../audio/ios-audio';
 import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBackend, type MetronomeSettings } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
@@ -988,6 +989,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (state.player?.playing) frame = requestAnimationFrame(tick);
     else {
       frame = 0;
+      releaseAudible(); // the music ended
       stats.last = 0;
       stats.lastMs = -1;
       renderTransport();
@@ -1049,14 +1051,22 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     return player;
   }
 
+  let audioContext: AudioContext | undefined;
   async function togglePlay(): Promise<void> {
     if (!state.timeline || state.starting) return;
     try {
       if (state.player?.playing) {
         state.player.pause();
+        releaseAudible();
       } else {
-        // Unlock audio now, inside the tap, before anything is awaited.
-        const context = state.player ? undefined : unlockAudio();
+        // Unlock audio now, inside the tap, before anything is awaited: a
+        // new context the first time, a resume after that (iOS suspends or
+        // "interrupts" it when the app goes to the background or a call
+        // comes in), and sound that the iPhone's silent switch won't mute.
+        keepAudible();
+        audioContext ??= state.player ? undefined : unlockAudio();
+        if (audioContext && audioContext.state !== 'running') void audioContext.resume().catch(() => undefined);
+        const context = state.player ? undefined : audioContext;
         state.starting = true;
         renderTransport();
         const player = await ensurePlayer(context);
@@ -1069,6 +1079,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch (error) {
       console.error(error);
       state.starting = false;
+      releaseAudible();
       status.textContent = error instanceof AudioBlockedError ? t('error.audioBlocked') : t('error.audio');
     }
     renderTransport();
@@ -1086,6 +1097,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   playButton.addEventListener('click', () => void togglePlay());
   stopButton.addEventListener('click', () => {
     state.player?.stop();
+    releaseAudible();
     restMs = state.player ? state.player.positionMs : 0;
     seek.value = String(Math.round(restMs));
     renderTransport();
