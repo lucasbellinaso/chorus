@@ -20,7 +20,7 @@ import {
 } from '../timeline/timeline';
 import { deviceLibrary, type SavedSong } from '../library/library';
 import { clearPreferences, loadPreferences, matchVoice, savePreferences } from './preferences';
-import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
+import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
 import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
@@ -311,7 +311,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // while playing, measured over the last second.
   const debugFps = new URLSearchParams(options.search).get('debug') === 'fps';
   const fpsBox = el('div', { class: 'fps-box', 'aria-hidden': 'true' });
-  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, savePrompt, bar, ...(debugFps ? [fpsBox] : []));
+  // A score too long for one link: the conductor picks which voices and
+  // instruments go in it, seeing the size as they tick.
+  const splitSheet = el('section', { class: 'settings-sheet split-sheet', hidden: '', 'aria-labelledby': 'split-title' });
+  const splitHead = el('div', { class: 'settings-head' });
+  const splitTitle = el('h2', { id: 'split-title' });
+  const splitClose = el('button', { type: 'button', class: 'icon-button' });
+  splitHead.append(splitTitle, splitClose);
+  const splitText = el('p');
+  const splitList = el('div', { class: 'split-list' });
+  const splitSize = el('p', { class: 'split-size', 'aria-live': 'polite' });
+  const splitSend = el('button', { type: 'button', class: 'button primary split-send' });
+  splitSheet.append(splitHead, splitText, splitList, splitSize, splitSend);
+  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, savePrompt, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -1226,35 +1238,131 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     await loadBytes(bytes, file.name, { isDemo: false });
   });
 
+  /** Link for the score, or for some of its parts; the title slug names them. */
+  async function linkFor(partIds?: string[], partsLabel = ''): Promise<string> {
+    const base = `${location.origin}${location.pathname}`;
+    const xml = partIds ? keepParts(state.xml ?? '', partIds) : (state.xml ?? '');
+    const title = [state.score?.title ?? '', partsLabel].filter(Boolean).join(' ');
+    return buildScoreLink(base, await encodeScore(xml), title);
+  }
+
+  /** A part's name as the singers see it ("Contralto" for Alto). */
+  function partLabel(id: string): string {
+    const part = state.score?.parts.find((p) => p.id === id);
+    if (!part) return id;
+    return part.kind === 'instrument' ? part.name : displayPartName(part.name, (kind) => t(`voiceName.${kind}`));
+  }
+
+  /** "Soprano e Contralto", "Soprano, Contralto e Piano". */
+  function joinNames(names: string[]): string {
+    try {
+      return new Intl.ListFormat(document.documentElement.lang || undefined, { style: 'long', type: 'conjunction' }).format(names);
+    } catch {
+      return names.join(', ');
+    }
+  }
+
   async function share(): Promise<void> {
     if (!state.xml) return;
     sharePanel.hidden = false;
     shareField.hidden = true;
-    const base = `${location.origin}${location.pathname}`;
-    const link = buildScoreLink(base, await encodeScore(state.xml), state.score?.title);
+    const link = await linkFor();
     if (link.length > MAX_LINK_LENGTH) {
-      shareMessage.textContent = t('share.tooLong', { length: link.length, max: MAX_LINK_LENGTH });
+      sharePanel.hidden = true;
+      openSplit();
       return;
     }
-    const message = buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'));
+    await deliver(link);
+  }
+
+  /** Opens the chooser of parts for a score too long for one link. */
+  function openSplit(): void {
+    const parts = state.score?.parts ?? [];
+    splitTitle.textContent = t('split.title');
+    splitText.textContent = t('split.text');
+    setIcon(splitClose, 'close', t('settings.close'));
+    splitSend.textContent = t('split.send');
+    // Start from the chosen voices, or every voice; instruments unticked.
+    const voices = parts.filter((p) => p.kind !== 'instrument').map((p) => p.id);
+    const start = new Set(state.voices.length ? state.voices : voices);
+    splitList.replaceChildren(
+      ...parts.map((part) => {
+        const label = el('label', { class: 'check split-part' });
+        const box = el('input', { type: 'checkbox', value: part.id });
+        box.checked = start.has(part.id);
+        box.addEventListener('change', () => void measureSplit());
+        label.append(box, el('span', {}, partLabel(part.id)));
+        return label;
+      }),
+    );
+    splitSheet.hidden = false;
+    settingsSheet.hidden = true;
+    librarySheet.hidden = true;
+    renderTransport();
+    splitClose.focus();
+    void measureSplit();
+  }
+
+  let splitLink = '';
+  let splitLabel = '';
+  let splitRun = 0;
+  /** Builds the link for the ticked parts and shows whether it fits. */
+  async function measureSplit(): Promise<void> {
+    const run = ++splitRun;
+    const ids = [...splitList.querySelectorAll<HTMLInputElement>('input:checked')].map((box) => box.value);
+    splitSend.disabled = true;
+    if (ids.length === 0) {
+      splitSize.textContent = t('split.none');
+      splitSize.className = 'split-size';
+      return;
+    }
+    const label = joinNames(ids.map(partLabel));
+    const link = await linkFor(ids, label);
+    if (run !== splitRun) return; // a newer tick is being measured
+    const fits = link.length <= MAX_LINK_LENGTH;
+    splitSize.textContent = t(fits ? 'split.fits' : 'split.tooLong', { used: Math.ceil(link.length / 1000), max: Math.round(MAX_LINK_LENGTH / 1000) });
+    splitSize.className = `split-size ${fits ? 'fits' : 'too-long'}`;
+    splitSend.disabled = !fits;
+    splitLink = fits ? link : '';
+    splitLabel = label;
+  }
+  splitSend.addEventListener('click', () => {
+    if (!splitLink) return;
+    void deliver(splitLink, splitLabel);
+  });
+  splitClose.addEventListener('click', () => {
+    splitSheet.hidden = true;
+  });
+
+  /** Sends a link with its message: share sheet, else clipboard, else shown. */
+  async function deliver(link: string, partsLabel = ''): Promise<void> {
+    const message = buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel);
+    const report = (text: string) => {
+      if (!splitSheet.hidden) splitSize.textContent = text;
+      else {
+        sharePanel.hidden = false;
+        shareMessage.textContent = text;
+      }
+    };
     const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
     if (nav.share) {
       try {
         // The link goes inside the text so apps keep the piece's name above it.
         await nav.share({ title: state.score?.title || 'Chorus', text: message });
-        shareMessage.textContent = t('share.shared');
+        report(t('share.shared'));
         return;
       } catch (error) {
         if ((error as DOMException)?.name === 'AbortError') {
-          shareMessage.textContent = '';
+          if (splitSheet.hidden) shareMessage.textContent = '';
           return;
         }
       }
     }
     try {
       await navigator.clipboard.writeText(message);
-      shareMessage.textContent = t('share.copied');
+      report(t('share.copied'));
     } catch {
+      sharePanel.hidden = false;
       shareMessage.textContent = t('share.manual');
       shareField.hidden = false;
       shareField.value = link;
@@ -1372,8 +1480,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   let rememberTimer = 0;
   /** Songs the singer answered "Agora não" for, in this visit. */
   const declined = new Set<string>();
-  saveYes.addEventListener('click', async () => {
-    const id = savePrompt.dataset.songId;
+  /** Keeps a song in Minhas músicas (from the question or the menus). */
+  async function saveSong(id: string | undefined): Promise<void> {
     savePrompt.hidden = true;
     if (!id) return;
     try {
@@ -1382,10 +1490,38 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       window.setTimeout(() => {
         if (status.textContent === t('library.saved')) status.textContent = '';
       }, 4000);
+      void renderMenuSongs();
+      if (!librarySheet.hidden) void renderLibrary();
     } catch {
       /* storage blocked */
     }
-  });
+  }
+  saveYes.addEventListener('click', () => void saveSong(savePrompt.dataset.songId));
+
+  /** The song open now, when it is not saved yet: its title, for "Salvar…". */
+  async function unsavedCurrent(): Promise<SavedSong | undefined> {
+    if (!state.songId) return undefined;
+    try {
+      const song = await library.get(state.songId);
+      return song && !song.saved ? song : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** "Salvar a música aberta neste aparelho", with its title. */
+  function saveCurrentButton(song: SavedSong, className: string, role?: string): HTMLButtonElement {
+    const button = el('button', { type: 'button', class: className, ...(role ? { role } : {}) });
+    button.innerHTML = iconSvg('download');
+    const text = el('span', { class: 'menu-song-text' });
+    text.append(el('span', { class: 'menu-song-title' }, t('library.saveCurrent')), el('span', { class: 'menu-song-meta' }, song.title || t('library.untitled')));
+    button.append(text);
+    button.addEventListener('click', () => {
+      closeMenu();
+      void saveSong(song.id);
+    });
+    return button;
+  }
   saveNo.addEventListener('click', () => {
     if (savePrompt.dataset.songId) declined.add(savePrompt.dataset.songId);
     savePrompt.hidden = true;
@@ -1444,7 +1580,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch {
       /* storage blocked */
     }
+    const unsaved = await unsavedCurrent();
     recentSongs.replaceChildren(
+      ...(unsaved ? [saveCurrentButton(unsaved, 'menu-item menu-song menu-save-current', 'menuitem')] : []),
       ...songs.map((song) => {
         const item = el('button', { type: 'button', role: 'menuitem', class: 'menu-item menu-song' });
         item.innerHTML = iconSvg('play');
@@ -1469,12 +1607,20 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch {
       /* storage blocked */
     }
+    const unsaved = await unsavedCurrent();
+    const saveRow: HTMLElement[] = [];
+    if (unsaved) {
+      const row = el('li', { class: 'library-row' });
+      row.append(saveCurrentButton(unsaved, 'library-open library-save-current'));
+      saveRow.push(row);
+    }
     if (songs.length === 0) {
-      libraryList.replaceChildren(el('li', { class: 'library-empty' }, t('library.empty')));
+      libraryList.replaceChildren(...saveRow, el('li', { class: 'library-empty' }, t('library.empty')));
       return;
     }
     const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { day: 'numeric', month: 'short' });
     libraryList.replaceChildren(
+      ...saveRow,
       ...songs.map((song) => {
         const open = el('button', { type: 'button', class: 'library-open' });
         open.append(

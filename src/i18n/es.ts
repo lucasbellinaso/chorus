@@ -140,4 +140,11 @@ export const es: Messages = {
   'instruments.playLabel': 'Tocar {part}',
   'instruments.show': 'Mostrar en la partitura',
   'instruments.showLabel': 'Mostrar {part} en la partitura',
+  'split.title': 'La partitura es demasiado larga para un enlace',
+  'split.text': 'Elige las voces y los instrumentos de este enlace. Puedes enviar varios enlaces, uno para cada grupo.',
+  'split.send': 'Enviar este enlace',
+  'split.none': 'Marca al menos una parte.',
+  'split.fits': '{used} mil de {max} mil caracteres: se puede enviar.',
+  'split.tooLong': '{used} mil de {max} mil caracteres: supera el límite. Desmarca una parte.',
+  'library.saveCurrent': 'Guardar la canción abierta en este dispositivo',
 };

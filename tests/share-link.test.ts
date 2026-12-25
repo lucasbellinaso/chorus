@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
-import { MAX_LINK_LENGTH, buildScoreLink, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
+import { MAX_LINK_LENGTH, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
 
 const satb = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
 const satb32 = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
@@ -72,5 +72,36 @@ describe('share message', () => {
     expect(shareMessage('Ave Verum Corpus', 'William Byrd', 'https://l', 'Ensaio no Chorus:')).toBe('*Ave Verum Corpus*\nWilliam Byrd\nEnsaio no Chorus: https://l');
     expect(shareMessage('Ave *Verum*', '', 'https://l', 'Rehearse on Chorus:')).toBe('*Ave Verum*\nRehearse on Chorus: https://l');
     expect(shareMessage('', '', 'https://l', 'Lead:')).toBe('Lead: https://l');
+  });
+});
+
+describe('links for long scores', () => {
+  it('drops sizes, colours, fonts and MIDI set-up, keeping the program and the music', () => {
+    const xml = `<?xml version="1.0"?><score-partwise version="4.0">
+      <part-list><score-part id="P1"><part-name print-object="no">Piano</part-name><part-name-display><display-text>Pno.</display-text></part-name-display>
+      <score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument>
+      <midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>1</midi-program><volume>78</volume><pan>0</pan></midi-instrument></score-part></part-list>
+      <part id="P1"><measure number="1" width="321"><direction placement="above"><direction-type><words font-size="12" font-weight="bold" color="#000000">dolce</words></direction-type></direction>
+        <note color="#FF0000"><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><instrument id="P1-I1"/><stem>up</stem></note></measure></part></score-partwise>`;
+    const min = minifyMusicXml(xml);
+    expect(min).not.toMatch(/color=|font-|width=|midi-channel|<volume|<pan|score-instrument|<instrument |part-name-display/);
+    expect(min).toMatch(/<midi-program>1<\/midi-program>/);
+    expect(min).toMatch(/<stem>up<\/stem>/);
+    expect(min).toMatch(/placement="above"/);
+    expect(min).toMatch(/<score-part id="P1">/);
+    expect(parseMusicXml(min)).toEqual(parseMusicXml(xml));
+  });
+
+  it('keeps only the chosen parts', () => {
+    const xml = keepParts(satb, ['PS', 'PT']);
+    const parts = parseMusicXml(xml).parts.map((p) => p.id);
+    const all = parseMusicXml(satb).parts.map((p) => p.id);
+    expect(all.length).toBeGreaterThan(2);
+    expect(parts).toEqual(['PS', 'PT']);
+  });
+
+  it('names the parts of a partial link after the title', () => {
+    expect(shareMessage('Ave Verum', 'Mozart', 'https://x/#s1.Q', 'Ensaie:', 'Soprano e Contralto')).toBe('*Ave Verum* — Soprano e Contralto\nMozart\nEnsaie: https://x/#s1.Q');
+    expect(shareMessage('Ave Verum', '', 'L', 'Ensaie:')).toBe('*Ave Verum*\nEnsaie: L');
   });
 });
