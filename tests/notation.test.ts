@@ -92,6 +92,9 @@ describe('individual-part view', () => {
     view.showOnlyPart('PT');
     const tenor = score.events.filter((e) => e.partId === 'PT').map((e) => e.id).sort();
     expect([...view.renderMap.elements.keys()].sort()).toEqual(tenor);
+    view.showOnlyPart(['PS', 'PB']);
+    const outer = score.events.filter((e) => e.partId === 'PS' || e.partId === 'PB').map((e) => e.id).sort();
+    expect([...view.renderMap.elements.keys()].sort()).toEqual(outer);
     view.showOnlyPart(null);
     expect(view.renderMap.elements.size).toBe(all);
   });

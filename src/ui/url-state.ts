@@ -5,8 +5,8 @@
 export interface RehearsalSettings {
   /** Path of a score bundled with the site, relative to the page. */
   score?: string;
-  /** Part ID of the selected voice. */
-  voice?: string;
+  /** Part IDs of the selected voices (none: all). Older links carry one. */
+  voices?: string[];
   /** Tempo in percent of the written tempo. */
   tempo?: number;
   /** Printed measure numbers of the looped passage. */
@@ -30,8 +30,8 @@ export function parseSettings(search: string): RehearsalSettings {
   const settings: RehearsalSettings = {};
   const score = params.get('score');
   if (score && isSafeScorePath(score)) settings.score = score;
-  const voice = params.get('voice');
-  if (voice && /^[\w.-]{1,40}$/.test(voice)) settings.voice = voice;
+  const voices = (params.get('voice') ?? '').split(',').filter((v) => /^[\w.-]{1,40}$/.test(v));
+  if (voices.length > 0) settings.voices = [...new Set(voices)].slice(0, 32);
   const tempo = Number.parseInt(params.get('tempo') ?? '', 10);
   if (Number.isInteger(tempo) && tempo >= TEMPO_MIN && tempo <= TEMPO_MAX) settings.tempo = tempo;
   const loop = /^([\w.]{1,12})-([\w.]{1,12})$/.exec(params.get('loop') ?? '');
@@ -44,7 +44,7 @@ export function serializeSettings(settings: RehearsalSettings, currentSearch = '
   const params = new URLSearchParams(currentSearch);
   for (const key of ['score', 'voice', 'tempo', 'loop']) params.delete(key);
   if (settings.score) params.set('score', settings.score);
-  if (settings.voice) params.set('voice', settings.voice);
+  if (settings.voices?.length) params.set('voice', settings.voices.join(','));
   if (settings.tempo !== undefined && settings.tempo !== 100) params.set('tempo', String(settings.tempo));
   if (settings.loop) params.set('loop', `${settings.loop.from}-${settings.loop.to}`);
   const text = params.toString();

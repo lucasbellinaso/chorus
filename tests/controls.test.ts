@@ -10,7 +10,7 @@ describe('rehearsal settings in the address', () => {
   it('reads score, voice, tempo and loop, ignoring unsafe or out-of-range values', () => {
     expect(parseSettings('?score=scores/demo-satb.musicxml&voice=PT&tempo=80&loop=2-3&lang=pt')).toEqual({
       score: 'scores/demo-satb.musicxml',
-      voice: 'PT',
+      voices: ['PT'],
       tempo: 80,
       loop: { from: '2', to: '3' },
     });
@@ -27,10 +27,12 @@ describe('rehearsal settings in the address', () => {
   });
 
   it('writes settings back, keeping other parameters and omitting defaults', () => {
-    expect(serializeSettings({ voice: 'PS', tempo: 100 }, '?lang=es&tempo=70')).toBe('?lang=es&voice=PS');
+    expect(serializeSettings({ voices: ['PS'], tempo: 100 }, '?lang=es&tempo=70')).toBe('?lang=es&voice=PS');
+    expect(serializeSettings({ voices: ['PS', 'PA'] })).toBe('?voice=PS%2CPA');
+    expect(parseSettings('?voice=PS,PA,bad%20id,PS').voices).toEqual(['PS', 'PA']);
     expect(serializeSettings({ score: 'scores/a.xml', tempo: 75, loop: { from: '5', to: '8' } })).toBe('?score=scores%2Fa.xml&tempo=75&loop=5-8');
     expect(serializeSettings({})).toBe('');
-    const roundTrip = { score: 'scores/a.xml', voice: 'PB', tempo: 60, loop: { from: '1', to: '4' } };
+    const roundTrip = { score: 'scores/a.xml', voices: ['PB', 'PT'], tempo: 60, loop: { from: '1', to: '4' } };
     expect(parseSettings(serializeSettings(roundTrip))).toEqual(roundTrip);
   });
 });
