@@ -9,7 +9,7 @@ import type { Part } from '../model/score';
 import { SecondOrderEase } from './ease';
 import { AudioBlockedError, type AudioBackend, type ClickLike, type VoiceLike } from './player';
 import type { Timbre } from './timbre';
-import { SAMPLE_SETS, kindsFor, noteFileName, notesToLoad, sampleKindFor, type SampleKind } from './samples';
+import { SAMPLE_SETS, fetchSample, kindsFor, noteFileName, notesToLoad, sampleFile, sampleKindFor, type SampleKind } from './samples';
 
 const START_TIMEOUT_MS = 3000;
 
@@ -32,12 +32,18 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
   // Downloaded sample buffers, shared by every part: kind -> MIDI note -> buffer.
   const buffers = new Map<SampleKind, Map<number, InstanceType<typeof Tone.ToneAudioBuffer>>>();
   let bufferVersion = 0;
-  const sampleUrl = (kind: SampleKind, midi: number) => new URL(`samples/${kind}/${noteFileName(midi)}.mp3`, document.baseURI).toString();
   async function loadSamples(kind: SampleKind, notes: number[]): Promise<void> {
     const have = buffers.get(kind) ?? new Map();
     buffers.set(kind, have);
     const missing = notes.filter((n) => !have.has(n));
-    const loaded = await Promise.all(missing.map(async (n) => [n, await Tone.ToneAudioBuffer.fromUrl(sampleUrl(kind, n))] as const));
+    // Bytes shared with the download started when the score opened.
+    const loaded = await Promise.all(
+      missing.map(async (n) => {
+        const bytes = await fetchSample(sampleFile(kind, n));
+        const buffer = new Tone.ToneAudioBuffer(await toneContext.decodeAudioData(bytes.slice(0)));
+        return [n, buffer] as const;
+      }),
+    );
     for (const [n, buffer] of loaded) have.set(n, buffer);
     if (loaded.length) bufferVersion++;
   }

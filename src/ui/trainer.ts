@@ -5,6 +5,9 @@
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
 import { isAppleTouch, keepAudible, releaseAudible } from '../audio/ios-audio';
 import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBackend, type MetronomeSettings } from '../audio/player';
+import { prefetchSamples, sampleFilesFor } from '../audio/samples';
+import { LoadingTracker, loadingBar, type LoadingTask } from './loading-bar';
+import { retryImport } from './retry-import';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
@@ -104,6 +107,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const initial = parseSettings(options.search);
   // What this singer likes, remembered on the phone across songs.
   let prefs = loadPreferences();
+  // What is still loading (the score, its drawing, the audio, the sounds),
+  // shown by a thin bar at the top. While a score loads, a tap on play waits
+  // for it and starts by itself, with no error.
+  const loading = new LoadingTracker();
+  const progressBar = loadingBar(loading, () => t('loading.label'));
+  let scoreTask: LoadingTask | undefined;
+  let playQueued = false;
   const state: State = {
     mix: {},
     voices: [],
@@ -123,7 +133,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   let makingPdf = false; // a PDF is being made
   let abStart: number | null = null; // A marked, waiting for B (measure index)
   let pending: RehearsalSettings | undefined = initial; // applied once the score loads
-  const createBackend = options.backend ?? (async (context?: AudioContext) => (await import('../audio/tone-backend')).createToneBackend(context));
+  const createBackend = options.backend ?? (async (context?: AudioContext) => (await retryImport(() => import('../audio/tone-backend'))).createToneBackend(context));
 
   // ---- Elements -----------------------------------------------------------
   // The screen keeps only what singers use while rehearsing; opening files,
@@ -372,7 +382,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   splitManual.append(splitList, splitSize, splitSend);
   const splitFile = el('button', { type: 'button', class: 'button split-file' });
   splitSheet.append(splitHead, splitText, splitAuto, splitStatus, splitChoose, splitManual, splitFile);
-  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, aboutSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
+  root.replaceChildren(progressBar, header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, aboutSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -845,10 +855,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function renderTransport(): void {
-    const ready = !!state.timeline && !state.starting;
+    const scoreLoading = !!scoreTask;
+    const ready = (!!state.timeline || scoreLoading) && !state.starting;
     const playing = !!state.player?.playing;
-    setIcon(playButton, playing ? 'pause' : 'play', state.starting ? t('player.audioLoading') : playing ? t('player.pause') : t('player.play'));
-    playButton.classList.toggle('busy', state.starting);
+    const playLabel = playQueued ? t('player.waitingToPlay') : state.starting ? t('player.audioLoading') : playing ? t('player.pause') : t('player.play');
+    setIcon(playButton, playing ? 'pause' : 'play', playLabel);
+    playButton.classList.toggle('busy', state.starting || playQueued);
     playButton.disabled = !ready;
     setIcon(stopButton, 'start', t('player.stop'));
     stopButton.disabled = !state.timeline;
@@ -1074,7 +1086,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!state.timeline || !state.score) return;
     const timeline = state.timeline;
     const parts = state.score.parts;
-    status.textContent = t('player.soundsLoading');
+    const task = loading.start(1);
     let timer = 0;
     const timeout = new Promise<void>((resolve) => {
       timer = window.setTimeout(resolve, SOUND_TIMEOUT_MS);
@@ -1085,13 +1097,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       console.warn('recorded sounds unavailable, using synthesized ones', error);
     } finally {
       window.clearTimeout(timer);
-      if (status.textContent === t('player.soundsLoading')) status.textContent = '';
+      task.done();
     }
   }
 
   async function ensurePlayer(context?: AudioContext): Promise<Player> {
     if (state.player) return state.player;
-    const player = new Player(await createBackend(context));
+    const player = new Player(await loading.track(() => createBackend(context)));
     // Recorded sounds for this piece; if they cannot be fetched the voices
     // keep a synthesized sound, so playback never waits on them for long.
     await prepareSounds(player);
@@ -1112,20 +1124,41 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   let audioContext: AudioContext | undefined;
+  /**
+   * Unlocks audio inside the tap, before anything is awaited: a new context
+   * the first time, a resume after that (iOS suspends or "interrupts" it
+   * when the app goes to the background or a call comes in), and sound that
+   * the iPhone's silent switch won't mute.
+   */
+  function unlockInTap(): void {
+    keepAudible();
+    audioContext ??= state.player ? undefined : unlockAudio();
+    if (audioContext && audioContext.state !== 'running') void audioContext.resume().catch(() => undefined);
+  }
+
   async function togglePlay(): Promise<void> {
+    if (state.starting) return;
+    if (scoreTask) {
+      // Still loading: play as soon as it is ready (a second tap cancels).
+      playQueued = !playQueued;
+      if (playQueued) unlockInTap();
+      else releaseAudible();
+      renderTransport();
+      return;
+    }
+    if (!state.timeline) return;
+    if (!state.player?.playing) unlockInTap();
+    await startOrPause();
+  }
+
+  async function startOrPause(): Promise<void> {
     if (!state.timeline || state.starting) return;
     try {
       if (state.player?.playing) {
         state.player.pause();
         releaseAudible();
       } else {
-        // Unlock audio now, inside the tap, before anything is awaited: a
-        // new context the first time, a resume after that (iOS suspends or
-        // "interrupts" it when the app goes to the background or a call
-        // comes in), and sound that the iPhone's silent switch won't mute.
         keepAudible();
-        audioContext ??= state.player ? undefined : unlockAudio();
-        if (audioContext && audioContext.state !== 'running') void audioContext.resume().catch(() => undefined);
         const context = state.player ? undefined : audioContext;
         state.starting = true;
         renderTransport();
@@ -1358,7 +1391,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const file = fileInput.files?.[0];
     fileInput.value = '';
     if (!file) return;
-    await openFileBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+    beginScore();
+    try {
+      await openFileBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+    } finally {
+      endScore();
+    }
   });
 
   /**
@@ -1668,9 +1706,52 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   // ---- Loading ------------------------------------------------------------
+  /** Starts (or joins) the score's share of the loading bar. */
+  function beginScore(): LoadingTask {
+    if (!scoreTask) {
+      scoreTask = loading.start(3);
+      renderTransport();
+    }
+    return scoreTask;
+  }
+
+  /** The score is ready or failed: a play tapped meanwhile starts now. */
+  function endScore(): void {
+    if (!scoreTask) return;
+    scoreTask.done();
+    scoreTask = undefined;
+    const queued = playQueued;
+    playQueued = false;
+    renderTransport();
+    if (queued && state.timeline && !state.player?.playing) void startOrPause();
+    else if (queued) releaseAudible();
+  }
+
+  /**
+   * Downloads the sounds the score needs right after it opens, so the first
+   * tap on play does not wait for them. Shown on the bar; failures only
+   * leave the synthesized sound.
+   */
+  function prefetchSounds(): void {
+    const timeline = state.timeline;
+    const score = state.score;
+    if (!timeline || !score || timeline.notes.length === 0) return;
+    let low = 127;
+    let high = 0;
+    for (const note of timeline.notes) {
+      low = Math.min(low, note.midi);
+      high = Math.max(high, note.midi);
+    }
+    const files = sampleFilesFor(score.parts, low, high).map((f) => f.file);
+    void loading.track((task) => prefetchSamples(files, (done, total) => task.progress(total ? done / total : 1)), 2);
+  }
+
   async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean; song?: SavedSong; piece?: PieceInfo }): Promise<void> {
+    const task = beginScore();
+    let opened = false;
     try {
       const { score, xml } = await openScore(bytes, name);
+      task.progress(0.35);
       state.player?.stop();
       seek.value = '0';
       restMs = 0;
@@ -1704,7 +1785,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       applyLoop();
       status.textContent = '';
       renderStatic();
-      await showNotation(xml, score);
+      task.progress(0.5);
+      await showNotation(xml, score, task);
+      opened = true;
       renderHighlight();
       saveSettings();
       if (!info.isDemo) await rememberSong(score, xml, info.song);
@@ -1717,6 +1800,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       console.error(error);
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
       renderStatic();
+    } finally {
+      // The sounds start first, so the bar goes on from where it is.
+      if (opened) prefetchSounds();
+      endScore();
     }
   }
 
@@ -1753,10 +1840,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
 
-  async function showNotation(xml: string, score: Score): Promise<void> {
+  async function showNotation(xml: string, score: Score, task?: LoadingTask): Promise<void> {
     notationStatus.textContent = t('notation.loading');
     try {
-      const [{ NotationView }, { followerFromQuery }] = await Promise.all([import('../notation/osmd-view'), import('../notation/flow')]);
+      const [{ NotationView }, { followerFromQuery }] = await Promise.all([retryImport(() => import('../notation/osmd-view')), retryImport(() => import('../notation/flow'))]);
+      task?.progress(0.7);
       if (!state.view) {
         state.view = new NotationView(sheet);
         state.view.setFollowerSettings(followerFromQuery(options.search));
@@ -2070,6 +2158,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   async function loadUrl(path: string, isDemo: boolean): Promise<void> {
+    beginScore();
     renderStatic();
     try {
       const response = await fetch(path);
@@ -2079,10 +2168,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       console.error(error);
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
       renderStatic();
+    } finally {
+      endScore();
     }
   }
 
   async function loadFragment(hash: string): Promise<void> {
+    beginScore();
     renderStatic();
     try {
       const link = await decodeScore(hash);
@@ -2099,6 +2191,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const key = code === 'link-cut' ? 'error.link-cut' : code === 'link-old' ? 'error.link-old' : 'error.link';
       status.textContent = `${t('error.title')} ${t(key)}`;
       renderStatic();
+    } finally {
+      endScore();
     }
   }
 
@@ -2140,6 +2234,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
    * songs were saved; the demo only on a first visit.
    */
   async function openStart(): Promise<void> {
+    beginScore();
+    try {
+      await openStartScore();
+    } finally {
+      endScore();
+    }
+  }
+
+  async function openStartScore(): Promise<void> {
     let last: SavedSong | undefined;
     let saved = 0;
     try {
