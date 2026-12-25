@@ -49,6 +49,47 @@ export function displayPartName(name: string, voiceName: (kind: VoiceKind) => st
   return trimmed;
 }
 
+/** Common voice a part name stands for, if any ("Tenore II" is a tenor). */
+export function voiceKind(name: string): VoiceKind | null {
+  const plain = name.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  for (const [kind, pattern] of VOICE_WORDS) if (pattern.test(plain)) return kind;
+  return null;
+}
+
+const VOICE_LETTERS: Record<VoiceKind, string> = { soprano: 'S', mezzo: 'Mz', alto: 'A', tenor: 'T', baritone: 'Br', bass: 'B' };
+
+/**
+ * Labels for the narrow voice column of a phone held sideways: S, A, T, B
+ * for the choir voices (A for alto or contralto, Br for baritone, Mz for
+ * mezzo), keeping a number after the name ("Soprano 2" is "S2", "Tenor II"
+ * is "TII"). Other names take their first letter, or two where two names
+ * would share one.
+ */
+export function voiceInitials(names: readonly string[]): string[] {
+  const plain = (word: string) => word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const parts = names.map((name) => {
+    const words = name.trim().split(/\s+/);
+    const kind = voiceKind(name);
+    // Words after the voice name: numbers and roman numerals as written,
+    // other words by their first letter.
+    const rest = kind ? words.slice(1) : words.slice(1).filter((word) => /^(\d+|[IVX]+)$/i.test(word));
+    const suffix = rest.map((word) => (/^(\d+|[IVX]+)$/i.test(word) ? word.toUpperCase() : (word[0] ?? '').toUpperCase())).join('');
+    return { kind, first: words[0] ?? '', suffix };
+  });
+  const taken = new Set(parts.filter((p) => p.kind).map((p) => VOICE_LETTERS[p.kind as VoiceKind]));
+  return parts.map(({ kind, first, suffix }) => {
+    let head = kind ? VOICE_LETTERS[kind] : (first[0] ?? '?').toUpperCase();
+    if (!kind) {
+      const rivals = parts.filter((p) => !p.kind && plain(p.first) !== plain(first) && (p.first[0] ?? '').toUpperCase() === head);
+      if (taken.has(head) || rivals.length > 0) {
+        const next = /[bcdfghjklmnpqrstvwxyz]/.exec(plain(first).slice(1));
+        head += next ? next[0] : plain(first).slice(1, 2);
+      }
+    }
+    return `${head}${suffix}`.slice(0, 4);
+  });
+}
+
 /** Columns of the voice row: one row up to four voices, else two balanced rows. */
 export function voiceColumns(count: number): number {
   return count <= 4 ? Math.max(count, 1) : Math.ceil(count / 2);

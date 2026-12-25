@@ -21,7 +21,7 @@ import {
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode } from './voice-select';
+import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -251,6 +251,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
+  // A phone held sideways shows the voices by their initials in a narrow
+  // column at the left (see styles.css).
+  const sideQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape) and (max-height: 500px)') : null;
+  const isSideLayout = () => sideQuery?.matches === true;
   setBarHeight();
   // The score box takes the height left between its top and the bar, so the
   // page itself does not scroll; in flow layout the score is then zoomed so
@@ -274,7 +278,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
   let lastVoiceWidth = 0;
+  let lastSide = isSideLayout();
   const onLayoutChange = () => {
+    if (isSideLayout() !== lastSide) {
+      lastSide = isSideLayout();
+      fitVoiceNames();
+    }
     setBarHeight();
     if (Math.abs(voiceSection.clientWidth - lastVoiceWidth) > 4) {
       lastVoiceWidth = voiceSection.clientWidth;
@@ -287,6 +296,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     for (const node of [bar, header, voiceSection, notationStatus, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
   }
   window.addEventListener('resize', onLayoutChange);
+  sideQuery?.addEventListener?.('change', onLayoutChange);
   fitSheet();
 
   // ---- Mix and voice ------------------------------------------------------
@@ -411,10 +421,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const parts = voiceParts();
     voiceSection.hidden = (state.score?.parts.length ?? 0) === 0;
     instrumentsButton.hidden = instrumentIds().length === 0;
-    // Read by the sideways layout (styles.css): the ⋮ menu shares a row with
-    // Instrumentos, and more than four voices take two to a row.
-    document.documentElement.classList.toggle('chorus-instruments', !instrumentsButton.hidden);
-    document.documentElement.classList.toggle('chorus-many-voices', parts.length > 4);
     instrumentsButton.innerHTML = iconSvg('piano');
     instrumentsButton.append(el('span', {}, t('voice.instruments')));
     instrumentsButton.setAttribute('aria-pressed', String(state.instrumentsOn));
@@ -422,11 +428,17 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     instrumentsButton.setAttribute('aria-label', t('voice.instrumentsLabel'));
     const choices = parts.map((p) => ({ id: p.id, label: displayPartName(p.name, (kind) => t(`voiceName.${kind}`)) }));
     voiceButtons.style.setProperty('--voice-columns', String(voiceColumns(choices.length)));
+    const initials = voiceInitials(parts.map((p) => p.name));
+    // Rows of the sideways column: the voices, Destacar, Só a minha,
+    // Instrumentos when shown, and the ⋮ menu.
+    document.documentElement.style.setProperty('--side-rows', String(parts.length + 3 + (instrumentsButton.hidden ? 0 : 1)));
     voiceButtons.replaceChildren(
-      ...choices.map((choice) => {
+      ...choices.map((choice, index) => {
         const pressed = isVoiceOn(state.voices, choice.id);
         const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(pressed), 'aria-label': choice.label }, choice.label);
         button.dataset.name = choice.label;
+        button.dataset.initial = initials[index] ?? choice.label;
+        button.title = choice.label;
         button.addEventListener('click', () => selectVoice(choice.id));
         return button;
       }),
@@ -512,6 +524,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function fitVoiceNames(): void {
     for (const button of voiceButtons.querySelectorAll<HTMLButtonElement>('button[data-name]')) {
       const name = button.dataset.name ?? '';
+      if (isSideLayout()) {
+        button.textContent = button.dataset.initial ?? name;
+        continue;
+      }
       button.textContent = name;
       if (button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = shortPartName(name);
     }
