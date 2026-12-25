@@ -5,7 +5,8 @@
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
 import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBackend, type MetronomeSettings } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
-import { ImportError, detectFormat, openScore } from '../import';
+import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
+import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
 import type { NotationLayout, NotationView } from '../notation/osmd-view';
 import type { Score } from '../model/score';
 import {
@@ -42,7 +43,9 @@ interface State {
   tempo: number; // percent
   loop: { from: number; to: number; on: boolean }; // measure indices
   scorePath?: string; // bundled score path, kept in the address
-  xml?: string; // MusicXML of the open score, for the share link
+  xml?: string; // MusicXML of the open score (transposed when asked), for the share link
+  originalXml?: string; // as opened, before any transposition
+  transpose: number; // semitones, -12 to 12
   fromLink: boolean; // the score came from the address fragment
   isDemo: boolean;
   starting: boolean;
@@ -95,6 +98,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     metronome: { ...DEFAULT_METRONOME },
     mode: 'none',
     layout: 'flow',
+    transpose: 0,
     tempo: initial.tempo ?? 100,
     loop: { from: 0, to: 0, on: false },
     isDemo: !initial.score,
@@ -127,11 +131,20 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const openHint = el('span', { class: 'hint menu-hint' });
   const shareButton = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   const downloadItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  // Transposition for the conductor: half a tone down or up at a time, with
+  // the resulting key; the shared link, PDF and MusicXML carry it.
+  const transposeLabel = el('p', { class: 'menu-heading', id: 'transpose-label' });
+  const transposeRow = el('div', { class: 'transpose-row', role: 'group', 'aria-labelledby': 'transpose-label' });
+  const transposeDown = el('button', { type: 'button', role: 'menuitem', class: 'transpose-step' }, '−');
+  const transposeValue = el('output', { class: 'transpose-value', 'aria-live': 'polite' });
+  const transposeUp = el('button', { type: 'button', role: 'menuitem', class: 'transpose-step' }, '+');
+  transposeRow.append(transposeDown, transposeValue, transposeUp);
+  const transposeReset = el('button', { type: 'button', role: 'menuitem', class: 'menu-item transpose-reset' });
   const layoutLabel = el('p', { class: 'menu-heading', id: 'layout-label' });
   const layoutButtons = el('div', { role: 'group', 'aria-labelledby': 'layout-label', class: 'menu-group' });
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
-  menu.append(menuScore, menuTitle, openItem, openHint, shareButton, downloadItem, layoutLabel, layoutButtons, menuExtras);
+  menu.append(menuScore, menuTitle, openItem, openHint, shareButton, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
   if (options.headerSlot) options.headerSlot.append(title, menuButton, menu, fileInput);
   else titleRow.append(title, menuButton, menu, fileInput);
   const sharePanel = el('div', { class: 'share-panel', hidden: '' });
@@ -430,6 +443,61 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     pdfButton.disabled = !state.xml || makingPdf;
   }
 
+  /** Key of the open score as the conductor reads it, e.g. "Lá maior". */
+  function keyLabel(xml: string): string {
+    const { fifths, mode } = firstKeyFifths(xml);
+    const { tonic, minor } = keyName(fifths, mode);
+    const letter = t(`note.${tonic[0] as 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B'}`);
+    const name = `${letter}${tonic.slice(1).replace('#', '♯').replace('b', '♭')}`;
+    return t(minor ? 'transpose.minor' : 'transpose.major', { tonic: name });
+  }
+
+  function renderTranspose(): void {
+    transposeLabel.textContent = t('transpose.label');
+    const n = state.transpose;
+    const key = state.xml ? keyLabel(state.xml) : '';
+    transposeValue.textContent = n === 0 ? `${t('transpose.original')} · ${key}` : `${n > 0 ? '+' : '−'}${Math.abs(n)} ${t(Math.abs(n) === 1 ? 'transpose.semitone' : 'transpose.semitones')} · ${key}`;
+    transposeDown.setAttribute('aria-label', t('transpose.down'));
+    transposeUp.setAttribute('aria-label', t('transpose.up'));
+    transposeDown.disabled = !state.originalXml || n <= -TRANSPOSE_LIMIT;
+    transposeUp.disabled = !state.originalXml || n >= TRANSPOSE_LIMIT;
+    transposeReset.hidden = n === 0;
+    menuItem(transposeReset, 'start', state.originalXml ? t('transpose.reset', { key: keyLabel(state.originalXml) }) : '');
+  }
+
+  /**
+   * Transposes the open score by n semitones from its original: the drawn
+   * score, the sound, the PDF, the download and the link all use the result.
+   * Voices, modes, mix, tempo and passage stay as they are.
+   */
+  async function setTranspose(n: number): Promise<void> {
+    if (!state.originalXml || !state.score) return;
+    const target = Math.max(-TRANSPOSE_LIMIT, Math.min(TRANSPOSE_LIMIT, n));
+    if (target === state.transpose) return;
+    try {
+      const xml = transposeMusicXml(state.originalXml, target);
+      const score = parseMusicXml(xml);
+      const position = state.player?.positionMs ?? restMs;
+      state.player?.stop();
+      state.transpose = target;
+      state.xml = xml;
+      state.score = score;
+      state.timeline = buildTimeline(score);
+      state.player?.load(state.timeline, score.parts);
+      for (const part of score.parts) state.player?.setMix(part.id, getMix(part.id));
+      state.player?.setLeadVoices(leadVoices(voiceChoice()));
+      applyLoop();
+      if (position > 0) seekTo(position);
+      renderTranspose();
+      renderTransport();
+      await showNotation(xml, score);
+      renderHighlight();
+    } catch (error) {
+      console.error(error);
+      status.textContent = t('transpose.error');
+    }
+  }
+
   /** Long voice names that do not fit their button get the short form. */
   function fitVoiceNames(): void {
     for (const button of voiceButtons.querySelectorAll<HTMLButtonElement>('button[data-name]')) {
@@ -636,6 +704,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setIcon(settingsClose, 'close', t('settings.close'));
     mixerTitle.textContent = t('mixer.title');
     soundNote.textContent = t('player.soundNote');
+    renderTranspose();
     renderLayout();
     renderVoices();
     renderPractice();
@@ -872,6 +941,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       items[(i + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
     }
   });
+  transposeDown.addEventListener('click', () => void setTranspose(state.transpose - 1));
+  transposeUp.addEventListener('click', () => void setTranspose(state.transpose + 1));
+  transposeReset.addEventListener('click', () => void setTranspose(0));
   openItem.addEventListener('click', () => {
     closeMenu();
     fileInput.click();
@@ -1015,6 +1087,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.scorePath = info.scorePath;
       state.fromLink = info.fromLink ?? false;
       state.xml = xml;
+      state.originalXml = xml;
+      state.transpose = 0;
       sharePanel.hidden = true;
       state.mix = {};
       state.voices = [];
