@@ -459,7 +459,6 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .split-size { font-weight: 700; margin: 8px 0; }
 .split-size.fits { color: var(--go); }
 .split-size.too-long { color: #b42318; }
-.split-size.long { color: #8a5a00; }
 .split-send { min-height: 52px; width: 100%; justify-content: center; font-size: 1.05rem; background: var(--go); border-color: var(--go); color: #fff; font-weight: 700; }
 .split-send:disabled { opacity: 0.45; }
 .library-save-current { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; border-color: var(--go); border-width: 2px; }

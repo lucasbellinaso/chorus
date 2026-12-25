@@ -24,16 +24,10 @@ export const COMPACT_PREFIX = 's3.';
  * clickable only up to about 4 000 characters from the start of the message
  * (measured by the maintainer on 2026-12-25; WhatsApp on the iPhone opened
  * one of 18 000). The conductor cannot know each singer's phone, so the
- * Android limit, with a margin, is the one Chorus keeps.
+ * Android limit, with a margin, is the one Chorus keeps. A message with a
+ * link of about 2 800 characters opened after a single "Ler mais".
  */
 export const MAX_LINK_END = 3800;
-/**
- * Up to here a link should open after one "Ler mais" on Android; past it
- * WhatsApp may ask for "Ler mais" again and again, which is hard for older
- * singers. An estimate until it is measured on a phone: Chorus suggests one
- * link per voice beyond it.
- */
-export const ONE_TAP_LINK_END = 900;
 /** Kept for the link alone. */
 export const MAX_LINK_LENGTH = MAX_LINK_END;
 /** Where the link ends in a shared message, counted from its start. */
