@@ -1,9 +1,11 @@
 // Tone.js implementation of AudioBackend. Tone.js is loaded only when the
 // user first presses play, so opening a score does not download audio code.
-// Sound: a soft synthesized voice per part (filtered triangle-like tone with
-// a gentle envelope). Sampled choir sounds are a later option.
+// Sound: a synthesized tone per part, made in the browser (no samples to
+// download or license). Voices chosen for rehearsal switch to a bright piano
+// sound and the others to a soft background tone (see audio/timbre.ts).
 import type { Part } from '../model/score';
 import { AudioBlockedError, type AudioBackend, type ClickLike, type VoiceLike } from './player';
+import type { Timbre } from './timbre';
 
 const START_TIMEOUT_MS = 3000;
 
@@ -33,7 +35,7 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
       if (toneContext.state !== 'running') throw new AudioBlockedError();
     },
     createVoice(part: Part): VoiceLike {
-      const channel = new Tone.Channel({ volume: 0 }).toDestination();
+      const channel = new Tone.Channel({ volume: 0, pan: 0 }).toDestination();
       const sound = voiceSound(part);
       const filter = new Tone.Filter({ frequency: sound.cutoff, type: 'lowpass', rolloff: -12 });
       const synth = new Tone.PolySynth(Tone.Synth, { oscillator: sound.oscillator, envelope: sound.envelope, volume: sound.volume });
@@ -50,6 +52,15 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
         },
         setVolumeDb(db) {
           channel.volume.rampTo(db, 0.02);
+        },
+        setTimbre(timbre) {
+          const next = voiceSound(part, timbre);
+          synth.releaseAll();
+          synth.set({ oscillator: next.oscillator, envelope: next.envelope, volume: next.volume } as never);
+          filter.frequency.rampTo(next.cutoff, 0.05);
+        },
+        setPan(pan) {
+          channel.pan.rampTo(pan, 0.05);
         },
       };
     },
@@ -98,11 +109,14 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
 }
 
 /**
- * Synthesized sound per part. Voices: a soft, sustained tone. Instruments,
+ * Synthesized sound per part. Voices: a soft, sustained tone; while some
+ * voices are chosen, a bright piano for them ("lead": quick attack, slow
+ * decay, brighter and louder than an accompanying piano) and a soft round
+ * tone for the others ("background"). Instruments,
  * by family: piano (quick attack, decaying), organ (steady), strings (slow
  * attack, bowed), anything else a neutral tone. Approximations, not samples.
  */
-export function voiceSound(part: Part): {
+export function voiceSound(part: Part, timbre: Timbre = 'normal'): {
   oscillator: { type: 'fattriangle' | 'triangle' | 'sine' | 'square' | 'sawtooth' | 'fatsawtooth'; count?: number; spread?: number };
   envelope: { attack: number; decay: number; sustain: number; release: number };
   cutoff: number;
@@ -119,6 +133,12 @@ export function voiceSound(part: Part): {
       default:
         return { oscillator: { type: 'sine' }, envelope: { attack: 0.03, decay: 0.3, sustain: 0.7, release: 0.3 }, cutoff: 2500, volume: -12 };
     }
+  }
+  if (timbre === 'lead') {
+    return { oscillator: { type: 'fattriangle', count: 2, spread: 6 }, envelope: { attack: 0.003, decay: 1.4, sustain: 0.3, release: 0.45 }, cutoff: 5500, volume: -5 };
+  }
+  if (timbre === 'background') {
+    return { oscillator: { type: 'sine' }, envelope: { attack: 0.12, decay: 0.2, sustain: 0.8, release: 0.3 }, cutoff: 1100, volume: -13 };
   }
   return { oscillator: { type: 'fattriangle', count: 2, spread: 10 }, envelope: { attack: 0.06, decay: 0.15, sustain: 0.85, release: 0.25 }, cutoff: part.voiceRole === 'B' ? 1200 : 1800, volume: -10 };
 }
