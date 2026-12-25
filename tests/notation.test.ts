@@ -50,6 +50,14 @@ describe('render map with OpenSheetMusicDisplay', () => {
     }
   });
 
+  it('links every note of a choir with violin and a two-staff piano', async () => {
+    const xml = readFileSync('tests/fixtures/satb-piano-violin.musicxml', 'utf8');
+    const score = parseMusicXml(xml);
+    const map = buildRenderMap(score, await renderWithOsmd(xml));
+    expect(map.unmatched).toBe(0);
+    expect([...map.elements.keys()].sort()).toEqual(score.events.map((e) => e.id).sort());
+  });
+
   it('maps both noteheads of a chord and two voices on one staff', async () => {
     const note = (step: string, octave: number, dur: number, extra = '') =>
       `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${dur}</duration>${extra}</note>`;

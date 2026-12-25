@@ -4,6 +4,10 @@
 import type { Rational } from './rational';
 
 export type VoiceRole = 'S' | 'A' | 'T' | 'B' | 'other';
+/** Singing part or instrumental accompaniment. */
+export type PartKind = 'voice' | 'instrument';
+/** Sound family used to play an instrumental part. */
+export type InstrumentFamily = 'piano' | 'organ' | 'strings' | 'other';
 
 export interface Score {
   title: string;
@@ -25,6 +29,10 @@ export interface Part {
   voiceRole: VoiceRole;
   /** General MIDI program, 1–128, when the file names one. */
   midiProgram?: number;
+  /** Voice or instrument (see model/parts.ts); voice when unknown. */
+  kind?: PartKind;
+  /** For instruments: which sound plays them. */
+  family?: InstrumentFamily;
 }
 
 export interface TimeSignature {

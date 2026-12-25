@@ -13,14 +13,15 @@
         <span class="brand-name" data-i18n="app.title">Chorus</span>
         <span class="brand-tagline" data-i18n="app.tagline"></span>
       </div>
-      <label class="lang">
+      <div class="header-slot" id="header-slot"></div>
+      <label class="lang" id="lang-label">
         <span class="visually-hidden" data-i18n="app.language"></span>
         <select id="lang-select" data-i18n-aria-label="app.language"></select>
       </label>
     </header>
-    <p class="preview-banner" data-i18n="app.status.preview"></p>
+    <p class="preview-banner" id="preview-banner" data-i18n="app.status.preview"></p>
     <main id="app"></main>
-    <footer class="app-footer"><small data-i18n="app.footer.license"></small> <small><a href="./THIRD-PARTY-NOTICES.txt" data-i18n="app.footer.notices"></a></small></footer>
+    <footer class="app-footer" id="app-footer"><small data-i18n="app.footer.license"></small> <small><a href="./THIRD-PARTY-NOTICES.txt" data-i18n="app.footer.notices"></a></small></footer>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

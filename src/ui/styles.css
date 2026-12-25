@@ -231,23 +231,16 @@ body.has-transport-bar { padding-bottom: 120px; }
 .pdf-button .icon { width: 20px; height: 20px; }
 .pdf-button:disabled { opacity: 0.45; }
 .voice-picker { overflow: visible; }
-.voice-scroll { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.voice-scroll::-webkit-scrollbar { display: none; }
 .voice-picker .pdf-button { min-height: 40px; padding: 6px 10px; }
-/* Phone held upright: voice buttons in a two-column grid with large touch
-   targets ("Todas" across the top, voices in pairs, then "Só a minha voz"
-   and PDF), no drop-down list, so they stay easy for older singers. */
-@media (orientation: portrait) and (max-width: 600px) {
-  .voice-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .voice-scroll, .voice-picker .chips { display: contents; }
-  .voice-picker .chip, .voice-picker .pdf-button {
-    min-height: 52px; font-size: 1.1rem; padding: 8px 10px; justify-content: center; white-space: normal; text-align: center;
-  }
-  .voice-picker .chips > .chip:first-child { grid-column: 1 / -1; }
-  .voice-picker .only-mine, .voice-picker .pdf-button { font-size: 1rem; }
-}
 /* Selected voice: a check mark as well as the dark fill, not colour alone. */
-.voice-picker .chips > .chip[aria-pressed='true']::before { content: '✓ '; }
+.voice-picker .chips > .chip[aria-pressed='true']::before, .instruments-button[aria-pressed='true']::before { content: '✓ '; }
+/* In the compact grid the check mark sits in the button's corner, so the name keeps the full width. */
+.voice-picker .chips > .chip { position: relative; }
+.voice-picker .chips > .chip[aria-pressed='true']::before, .voice-picker .instruments-button[aria-pressed='true']::before {
+  content: '✓'; position: absolute; top: 2px; left: 5px; font-size: 0.85rem; line-height: 1;
+}
+.instruments-button { flex: none; }
+.instruments-button[aria-pressed='true'] { background: var(--brand); color: #fff; font-weight: 700; }
 .metronome-row { grid-template-columns: minmax(5em, 1fr) 3fr; }
 @media (max-width: 420px) { .metronome-row { grid-template-columns: 1fr; } .metronome-row input[type='range'] { grid-column: 1; grid-row: 2; } }
 /* Seven buttons in the bar on a phone. */
@@ -260,3 +253,57 @@ body.has-transport-bar { padding-bottom: 120px; }
 .ab-badge { position: absolute; top: 2px; right: 3px; font-size: 0.65rem; font-weight: 800; line-height: 1; padding: 1px 3px; border-radius: 4px; background: #f0b429; color: #17283c; }
 .ab-waiting { border-color: #f0b429; border-width: 2px; }
 .sheet .chorus-loop path, .sheet .chorus-loop rect { fill: #1f5d8c; stroke: #1f5d8c; }
+/* ---- Compact screen: no page scroll on a phone ----------------------------
+   Header bar: "Chorus", the score title and the ⋮ menu (language, notices and
+   licence links live in the menu). Then the voice grid, then the score down
+   to the transport bar. */
+.app-header { position: relative; padding: max(6px, env(safe-area-inset-top)) 8px 6px 14px; gap: 10px; }
+.brand { flex: none; }
+.brand-name { font-size: 1.15rem; }
+.header-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.header-slot .score-title { flex: 1; min-width: 0; margin: 0; color: #fff; font-size: 1.05rem; font-weight: 600; opacity: 0.95; }
+.header-slot .menu-button { background: transparent; border-color: rgba(255, 255, 255, 0.45); color: #fff; min-width: 44px; min-height: 44px; }
+.app-header .menu { right: 8px; top: calc(100% - 2px); max-height: calc(100dvh - 70px); overflow-y: auto; width: min(340px, calc(100vw - 16px)); color: var(--ink); }
+@media (max-width: 700px) { .brand-tagline { display: none; } }
+.menu-score { padding: 6px 10px 8px; }
+.menu-score p { margin: 0 0 2px; }
+.menu-score-title { font-weight: 700; font-size: 1.05rem; }
+.menu-score .notice { margin-top: 4px; }
+.menu-title { font-weight: 400; }
+.menu-extras { border-top: 1px solid var(--line); margin-top: 6px; padding: 8px 10px 4px; display: flex; flex-direction: column; gap: 8px; }
+.menu-extras .lang { display: flex; align-items: center; gap: 10px; }
+.menu-extras .lang .visually-hidden { position: static !important; width: auto; height: auto; clip: auto; overflow: visible; color: var(--muted); font-size: 0.9rem; }
+.menu-extras .lang select { flex: 1; }
+.menu-extras .preview-banner { border-radius: 8px; text-align: left; padding: 6px 10px; }
+.menu-extras .app-footer { padding: 0; text-align: left; font-size: 0.85rem; display: flex; flex-direction: column; gap: 4px; }
+main { padding: 6px 10px 0; }
+.score-header .status { margin: 4px 0; }
+/* Voice grid: full names in large type, three to a row; the two tools in a
+   narrow column at the right. */
+.voice-picker { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 4px 0 6px; overflow: visible; align-items: stretch; }
+.voice-picker .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; }
+.voice-picker .chip { min-height: 46px; padding: 4px 4px; font-size: 1.05rem; justify-content: center; text-align: center; white-space: normal; line-height: 1.15; overflow-wrap: break-word; hyphens: manual; }
+.voice-tools { display: grid; grid-auto-rows: 1fr; gap: 6px; width: 70px; }
+.voice-tools .chip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 46px; padding: 2px 4px; font-size: 0.78rem; line-height: 1.1; white-space: normal; }
+.voice-tools .chip .icon { width: 22px; height: 22px; }
+.voice-tools .only-mine[aria-pressed='true'] { background: var(--brand); color: #fff; }
+/* Wider screens: one row of voices, the tools side by side. */
+@media (min-width: 700px) {
+  .voice-picker { align-items: start; }
+  .voice-picker .chips { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .voice-tools { grid-auto-flow: column; grid-auto-columns: 76px; grid-auto-rows: auto; width: auto; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .voice-picker .chip, .voice-tools .chip { min-height: 40px; }
+  .voice-tools .chip { flex-direction: row; gap: 4px; }
+  .voice-tools { grid-auto-columns: auto; }
+}
+/* The score box fills the rest of the screen above the transport bar. */
+.notation.panel { margin: 0; padding: 4px; }
+.sheet { max-height: var(--sheet-max, 60dvh); min-height: 160px; }
+.sheet.flow { height: var(--sheet-max, auto); }
+body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
+@media (orientation: landscape) and (max-height: 500px) { .sheet { min-height: 100px; } }
+/* Loading and error notes about the score sit over it, so the box keeps its height. */
+.notation.panel { position: relative; }
+.notation > .hint { position: absolute; top: 6px; left: 8px; right: 8px; z-index: 3; margin: 0; padding: 4px 8px; background: rgba(255, 255, 255, 0.92); border-radius: 6px; }

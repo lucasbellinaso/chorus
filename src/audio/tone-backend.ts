@@ -34,13 +34,10 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     },
     createVoice(part: Part): VoiceLike {
       const channel = new Tone.Channel({ volume: 0 }).toDestination();
-      const filter = new Tone.Filter({ frequency: part.voiceRole === 'B' ? 1200 : 1800, type: 'lowpass', rolloff: -12 });
-      const synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: 'fattriangle', count: 2, spread: 10 },
-        envelope: { attack: 0.06, decay: 0.15, sustain: 0.85, release: 0.25 },
-        volume: -10,
-      });
-      synth.maxPolyphony = 8;
+      const sound = voiceSound(part);
+      const filter = new Tone.Filter({ frequency: sound.cutoff, type: 'lowpass', rolloff: -12 });
+      const synth = new Tone.PolySynth(Tone.Synth, { oscillator: sound.oscillator, envelope: sound.envelope, volume: sound.volume });
+      synth.maxPolyphony = part.kind === 'instrument' ? 16 : 8;
       synth.chain(filter, channel);
       return {
         trigger(midi, durationSec, time) {
@@ -98,4 +95,30 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
       Tone.getDraw().schedule(fn, time);
     },
   };
+}
+
+/**
+ * Synthesized sound per part. Voices: a soft, sustained tone. Instruments,
+ * by family: piano (quick attack, decaying), organ (steady), strings (slow
+ * attack, bowed), anything else a neutral tone. Approximations, not samples.
+ */
+export function voiceSound(part: Part): {
+  oscillator: { type: 'fattriangle' | 'triangle' | 'sine' | 'square' | 'sawtooth' | 'fatsawtooth'; count?: number; spread?: number };
+  envelope: { attack: number; decay: number; sustain: number; release: number };
+  cutoff: number;
+  volume: number;
+} {
+  if (part.kind === 'instrument') {
+    switch (part.family) {
+      case 'piano':
+        return { oscillator: { type: 'triangle' }, envelope: { attack: 0.004, decay: 1.1, sustain: 0.12, release: 0.6 }, cutoff: 3200, volume: -12 };
+      case 'organ':
+        return { oscillator: { type: 'square' }, envelope: { attack: 0.02, decay: 0.05, sustain: 1, release: 0.08 }, cutoff: 1600, volume: -20 };
+      case 'strings':
+        return { oscillator: { type: 'fatsawtooth', count: 3, spread: 12 }, envelope: { attack: 0.18, decay: 0.2, sustain: 0.9, release: 0.35 }, cutoff: 2200, volume: -20 };
+      default:
+        return { oscillator: { type: 'sine' }, envelope: { attack: 0.03, decay: 0.3, sustain: 0.7, release: 0.3 }, cutoff: 2500, volume: -12 };
+    }
+  }
+  return { oscillator: { type: 'fattriangle', count: 2, spread: 10 }, envelope: { attack: 0.06, decay: 0.15, sustain: 0.85, release: 0.25 }, cutoff: part.voiceRole === 'B' ? 1200 : 1800, volume: -10 };
 }
