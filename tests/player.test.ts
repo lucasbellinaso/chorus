@@ -60,6 +60,14 @@ class FakeVoice implements VoiceLike {
   setVolumeDb(db: number) {
     this.volumeDb = db;
   }
+  timbre = '';
+  pan = 0;
+  setTimbre(timbre: string) {
+    this.timbre = timbre;
+  }
+  setPan(pan: number) {
+    this.pan = pan;
+  }
 }
 
 class FakeClick implements ClickLike {
@@ -216,6 +224,22 @@ describe('player scheduling', () => {
     expect(transport.ticks).toBe(0);
     player.setLoop({ startMs: 5, endMs: 5 });
     expect(player.loop).toBeNull();
+  });
+});
+
+describe('lead voice sound', () => {
+  it('plays the chosen voice with the lead sound in the middle and the others soft at the sides', () => {
+    const { voices, player } = setup();
+    const ids = [...voices.keys()];
+    expect(ids.every((id) => voices.get(id)!.timbre === 'normal')).toBe(true);
+    player.setLeadVoices([ids[2]!]);
+    expect(voices.get(ids[2]!)!.timbre).toBe('lead');
+    expect(voices.get(ids[2]!)!.pan).toBe(0);
+    const others = ids.filter((id) => id !== ids[2]).map((id) => voices.get(id)!);
+    expect(others.every((v) => v.timbre === 'background')).toBe(true);
+    expect(others.map((v) => Math.sign(v.pan))).toEqual([-1, 1, -1]);
+    player.setLeadVoices([]);
+    expect(ids.every((id) => voices.get(id)!.timbre === 'normal' && voices.get(id)!.pan === 0)).toBe(true);
   });
 });
 

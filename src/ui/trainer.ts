@@ -312,6 +312,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const gain = state.voices.length === 0 ? DEFAULT_MIX.gain : state.voices.includes(part.id) ? SELECTED_GAIN : OTHER_GAIN;
       setMix(part.id, { gain }, false);
     }
+    state.player?.setLeadVoices(state.voices);
     state.view?.emphasizePart(emphasized());
     applyPartView();
     renderMixer();
@@ -707,6 +708,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const player = new Player(await createBackend(context));
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
+    player.setLeadVoices(state.voices);
     player.setMetronome(state.metronome);
     player.setTempo(state.tempo / 100);
     player.onEnd(() => {
@@ -986,6 +988,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       applyPending(score);
       state.player?.load(state.timeline, score.parts);
       for (const part of score.parts) state.player?.setMix(part.id, state.mix[part.id] ?? { ...DEFAULT_MIX });
+      state.player?.setLeadVoices(state.voices);
       applyLoop();
       status.textContent = '';
       renderStatic();

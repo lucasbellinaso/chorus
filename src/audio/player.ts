@@ -5,6 +5,7 @@
 // once, in ticks, on the audio clock; nothing here uses UI timers.
 import type { Part } from '../model/score';
 import type { PlaybackTimeline } from '../timeline/timeline';
+import { partSounds, type Timbre } from './timbre';
 import { DEFAULT_MIX, effectiveGains, gainToDb, type PartMix } from './mixer';
 
 export const BASE_BPM = 60;
@@ -34,6 +35,10 @@ export interface VoiceLike {
   trigger(midi: number, durationSec: number, time: number): void;
   releaseAll(): void;
   setVolumeDb(db: number): void;
+  /** Changes the sound (see audio/timbre.ts); optional for simple backends. */
+  setTimbre?(timbre: Timbre): void;
+  /** Stereo position, -1 (left) to 1 (right). */
+  setPan?(pan: number): void;
 }
 
 /** Metronome click sound. */
@@ -123,6 +128,9 @@ export class Player {
   private lastHeardMs = -1;
   private metronome: MetronomeSettings = { ...DEFAULT_METRONOME };
   private click: ClickLike | undefined;
+  private parts: Part[] = [];
+  /** Voices chosen for rehearsal: played with the lead sound. */
+  private leads: string[] = [];
 
   constructor(private readonly backend: AudioBackend) {
     const t = backend.transport;
@@ -142,7 +150,9 @@ export class Player {
       if (!this.voices.has(part.id)) this.voices.set(part.id, this.backend.createVoice(part));
       this.mix[part.id] ??= { ...DEFAULT_MIX };
     }
+    this.parts = parts;
     this.applyMix();
+    this.applySounds();
 
     for (const note of timeline.notes) {
       const voice = this.voices.get(note.partId);
@@ -249,6 +259,12 @@ export class Player {
     this.applyMix();
   }
 
+  /** Voices being rehearsed (empty for all): they get the lead sound. */
+  setLeadVoices(partIds: readonly string[]): void {
+    this.leads = [...partIds];
+    this.applySounds();
+  }
+
   getMix(partId: string): PartMix {
     return { ...(this.mix[partId] ?? DEFAULT_MIX) };
   }
@@ -287,6 +303,15 @@ export class Player {
       t.loop = true;
     } else {
       t.loop = false;
+    }
+  }
+
+  private applySounds(): void {
+    const sounds = partSounds(this.parts, this.leads);
+    for (const [id, sound] of Object.entries(sounds)) {
+      const voice = this.voices.get(id);
+      voice?.setTimbre?.(sound.timbre);
+      voice?.setPan?.(sound.pan);
     }
   }
 
