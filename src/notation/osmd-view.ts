@@ -174,7 +174,8 @@ export class NotationView {
 
   /**
    * Flow layout on a short screen (a phone turned sideways): shrink the line
-   * so every staff fits the score box's height, down to 55 %.
+   * so every staff fits the score box's height, down to 55 % (42 % in a
+   * very short box).
    */
   private fitFlowHeight(): void {
     const svg = this.container.querySelector('svg');
@@ -182,7 +183,10 @@ export class NotationView {
     if (!this.osmd || !svg || !Number.isFinite(limit) || limit <= 0) return;
     const height = svg.getBoundingClientRect().height;
     if (height <= limit) return;
-    const zoom = Math.max(0.55, Math.floor((limit / height) * 100) / 100);
+    // A short box (a phone held sideways) may shrink further, so every staff
+    // still fits its height.
+    const floor = limit < 280 ? 0.42 : 0.55;
+    const zoom = Math.max(floor, Math.floor((limit / height) * 100) / 100);
     this.osmd.zoom = zoom;
     this.osmd.render();
   }

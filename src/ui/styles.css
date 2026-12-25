@@ -327,3 +327,18 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 /* A hidden control (Instrumentos in a score with no instruments) takes no
    room: the attribute must win over the buttons' own display. */
 .control-row [hidden], .voice-picker [hidden] { display: none !important; }
+/* Phone turned sideways: little height, so the blue header goes away (the
+   title is in the menu), the ⋮ button sits at the right end of the voice
+   row, and the score takes all the height between that row and the bar. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-header { position: fixed; top: max(4px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); z-index: 30; padding: 0; background: none; }
+  .app-header .brand, .header-slot .score-title { display: none; }
+  .header-slot .menu-button { background: #fff; color: var(--brand); border-color: #cbd5df; min-width: 48px; min-height: 44px; }
+  .app-header .menu { top: 48px; right: 0; max-height: calc(100dvh - 60px); }
+  main { padding: 4px 8px 0; }
+  .voice-picker { margin: 0 56px 4px 0; gap: 4px; }
+  .voice-picker .chips { gap: 4px; }
+  .control-row { gap: 4px; }
+  .notation.panel { padding: 2px; }
+  .transport-bar { padding-top: 2px; }
+}
