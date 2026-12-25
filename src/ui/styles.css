@@ -407,7 +407,9 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .save-prompt-buttons { display: flex; gap: 8px; }
 .save-prompt-buttons .button { flex: 1; justify-content: center; min-height: 48px; font-size: 1rem; }
 .save-prompt-buttons .primary { background: var(--go); border-color: var(--go); color: #fff; font-weight: 700; }
-.save-prompt[hidden] { display: none; }
+.save-prompt[hidden], .menu-item[hidden] { display: none; }
+.inline-icon { display: inline-flex; vertical-align: -0.2em; margin: 0 2px; }
+.inline-icon svg { width: 1.3em; height: 1.3em; fill: currentColor; }
 @media (orientation: landscape) and (max-height: 500px) {
   .save-prompt { left: calc(var(--side-width, 56px) + 8px); }
 }

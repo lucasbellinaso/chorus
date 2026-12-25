@@ -3,7 +3,7 @@
 // selection and the per-voice mixer. Audio timing lives in the Player; this
 // module only reads its position to update the page.
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
-import { keepAudible, releaseAudible } from '../audio/ios-audio';
+import { isAppleTouch, keepAudible, releaseAudible } from '../audio/ios-audio';
 import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBackend, type MetronomeSettings } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
@@ -25,6 +25,7 @@ import { buildShareFile, isShareFile, scoreFromShareFile, shareFileName } from '
 import { MAX_MESSAGE_LENGTH, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
+import { type InstallPromptEvent, installSnoozed, isInstalled, snoozeInstall } from './install';
 import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
@@ -165,9 +166,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const transposeReset = el('button', { type: 'button', role: 'menuitem', class: 'menu-item transpose-reset' });
   const layoutLabel = el('p', { class: 'menu-heading', id: 'layout-label' });
   const layoutButtons = el('div', { role: 'group', 'aria-labelledby': 'layout-label', class: 'menu-group' });
+  // "Instalar o Chorus neste aparelho", while it can be installed.
+  const installItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', hidden: '' });
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
-  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
+  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras);
   // On a computer the header has room: Minhas músicas and the conductor's
   // tools sit in it as buttons, and the ⋮ menu keeps the rest (styles.css
   // shows them only on a wide screen with a mouse).
@@ -290,6 +293,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   savePromptButtons.append(saveNo, saveYes);
   savePrompt.append(savePromptText, savePromptButtons);
 
+  // Invitation to install Chorus, in the same place, once a score is open.
+  const installPrompt = el('div', { class: 'save-prompt install-prompt', role: 'dialog', 'aria-live': 'polite', hidden: '' });
+  const installPromptText = el('p');
+  const installYes = el('button', { type: 'button', class: 'button primary' });
+  const installNo = el('button', { type: 'button', class: 'button' });
+  const installButtons = el('div', { class: 'save-prompt-buttons' });
+  installButtons.append(installNo, installYes);
+  installPrompt.append(installPromptText, installButtons);
+
   // Fixed bar at the bottom of the screen with the controls used while singing.
   const bar = el('section', { class: 'transport-bar' });
   const seekRow = el('div', { class: 'seek-row' });
@@ -328,7 +340,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const splitSend = el('button', { type: 'button', class: 'button primary split-send' });
   const splitFile = el('button', { type: 'button', class: 'button split-file' });
   splitSheet.append(splitHead, splitText, splitList, splitSize, splitSend, splitFile);
-  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, savePrompt, bar, ...(debugFps ? [fpsBox] : []));
+  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -892,6 +904,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     libraryNote.textContent = t('library.note');
     saveYes.textContent = t('library.save');
     saveNo.textContent = t('library.notNow');
+    renderInstall();
     pdfItem.disabled = !state.xml || makingPdf;
     downloadItem.disabled = !state.xml;
     shareNote.textContent = t('share.note');
@@ -1548,7 +1561,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       renderHighlight();
       saveSettings();
       if (!info.isDemo) await rememberSong(score, xml, info.song);
-      else savePrompt.hidden = true;
+      else {
+        savePrompt.hidden = true;
+        scheduleInstallOffer();
+      }
       applyPreferredVoice(score);
     } catch (error) {
       console.error(error);
@@ -1632,7 +1648,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       /* storage blocked */
     }
   }
-  saveYes.addEventListener('click', () => void saveSong(savePrompt.dataset.songId));
+  saveYes.addEventListener('click', () => {
+    void saveSong(savePrompt.dataset.songId);
+    scheduleInstallOffer(3000);
+  });
 
   /** The song open now, when it is not saved yet: its title, for "Salvar…". */
   async function unsavedCurrent(): Promise<SavedSong | undefined> {
@@ -1661,7 +1680,91 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   saveNo.addEventListener('click', () => {
     if (savePrompt.dataset.songId) declined.add(savePrompt.dataset.songId);
     savePrompt.hidden = true;
+    scheduleInstallOffer(3000);
   });
+
+  // Installing Chorus: Chrome's own dialog where it offers one, the two taps
+  // on the iPhone, nothing once installed. Offered once a session, a few
+  // seconds after a score opens; "Agora não" waits two weeks.
+  let installEvent: InstallPromptEvent | null = null;
+  let installOffered = false;
+  let installTimer = 0;
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault(); // Chorus asks at a better moment
+    installEvent = event as InstallPromptEvent;
+    renderInstall();
+    scheduleInstallOffer();
+  });
+  window.addEventListener('appinstalled', () => {
+    installEvent = null;
+    installPrompt.hidden = true;
+    renderInstall();
+  });
+  const canInstall = () => !isInstalled() && (installEvent !== null || isAppleTouch());
+
+  function renderInstall(): void {
+    installItem.hidden = !canInstall();
+    menuItem(installItem, 'install', t('install.menu'));
+    installNo.textContent = t('library.notNow');
+    installYes.textContent = t(installEvent ? 'install.yes' : 'install.ok');
+  }
+
+  function scheduleInstallOffer(delay = 8000): void {
+    if (installOffered || !state.xml || !canInstall() || installSnoozed(Date.now())) return;
+    window.clearTimeout(installTimer);
+    installTimer = window.setTimeout(() => {
+      // Not over another question or sheet: try again a little later.
+      if (!savePrompt.hidden || !splitSheet.hidden || !settingsSheet.hidden || !librarySheet.hidden || !menu.hidden) {
+        scheduleInstallOffer(4000);
+        return;
+      }
+      showInstall();
+    }, delay);
+  }
+
+  function showInstall(): void {
+    if (!canInstall()) return;
+    installOffered = true;
+    renderInstall();
+    if (installEvent) installPromptText.textContent = t('install.prompt');
+    else {
+      // "toque em [⬆] Compartilhar": the Safari share icon inside the text.
+      const [before, after] = t('install.iosSteps').split('{icon}');
+      const icon = el('span', { class: 'inline-icon', 'aria-hidden': 'true' });
+      icon.innerHTML = iconSvg('iosShare');
+      installPromptText.replaceChildren(before ?? '', icon, after ?? '');
+    }
+    installPrompt.hidden = false;
+  }
+
+  installItem.addEventListener('click', () => {
+    closeMenu();
+    if (installEvent) void askToInstall();
+    else showInstall();
+  });
+  installYes.addEventListener('click', () => {
+    installPrompt.hidden = true;
+    if (installEvent) void askToInstall();
+    else snoozeInstall(Date.now()); // the steps were read: ask again later
+  });
+  installNo.addEventListener('click', () => {
+    installPrompt.hidden = true;
+    snoozeInstall(Date.now());
+  });
+
+  async function askToInstall(): Promise<void> {
+    const event = installEvent;
+    if (!event) return;
+    installEvent = null; // Chrome's dialog can be shown once per event
+    try {
+      await event.prompt();
+      const choice = await event.userChoice;
+      if (choice.outcome === 'dismissed') snoozeInstall(Date.now());
+    } catch (error) {
+      console.warn('install', error);
+    }
+    renderInstall();
+  }
 
   /**
    * Saves a score just opened (by link, file or from the list) and, when it
@@ -1678,6 +1781,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         savePrompt.dataset.songId = song.id;
         savePrompt.hidden = false;
       } else savePrompt.hidden = true;
+      scheduleInstallOffer();
       const saved = opened ?? song;
       const instrumentIdsHere = score.parts.filter((p) => p.kind === 'instrument').map((p) => p.id);
       const ownInstruments = Object.fromEntries(Object.entries(saved.instruments ?? {}).filter(([id]) => instrumentIdsHere.includes(id)));
