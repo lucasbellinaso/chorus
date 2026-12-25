@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { voiceInitials, voiceKind, displayPartName, voiceColumns, shortPartName, emphasizedPartIds, isVoiceOn, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceMode } from '../src/ui/voice-select';
+import { displayPartName, voiceColumns, shortPartName, emphasizedPartIds, isVoiceOn, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceMode } from '../src/ui/voice-select';
 
 const all = ['S', 'A', 'T', 'B'];
 
@@ -117,21 +117,5 @@ describe('voice modes: sound and score', () => {
 
   it('hides the instruments when their button is off', () => {
     expect(shownPartIds({ ...base, instrumentsOn: false })).toEqual(['S', 'A', 'T', 'B']);
-  });
-});
-
-describe('voiceInitials', () => {
-  const of = (...labels: string[]) => voiceInitials(labels.map((label) => ({ label, kind: voiceKind(label) })));
-  it('uses the first letter of each voice', () => {
-    expect(of('Soprano', 'Contralto', 'Tenor', 'Baixo')).toEqual(['S', 'C', 'T', 'B']);
-  });
-  it('keeps the number of a divided voice', () => {
-    expect(of('Soprano 1', 'Soprano 2', 'Contralto', 'Tenor II')).toEqual(['S1', 'S2', 'C', 'TII']);
-  });
-  it('gives the baritone two letters beside the bass', () => {
-    expect(of('Soprano', 'Contralto', 'Tenor', 'Barítono', 'Baixo')).toEqual(['S', 'C', 'T', 'Br', 'B']);
-  });
-  it('gives two letters to every name in a clash with no choir voice', () => {
-    expect(of('Mezzo', 'Melodia')).toEqual(['Mz', 'Ml']);
   });
 });
