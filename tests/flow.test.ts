@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { toNumber } from '../src/model/rational';
-import { FlowFollower, buildFlowTrack, flowOffset, flowSpeed, flowX, type MeasureSpan } from '../src/notation/flow';
+import { DEFAULT_FOLLOWER, FlowFollower, buildFlowTrack, flowOffset, flowSpeed, flowX, followerFromQuery, type MeasureSpan } from '../src/notation/flow';
 import { buildTimeline } from '../src/timeline/timeline';
 import { scoreXml } from './helpers';
 
@@ -133,8 +133,8 @@ describe('closed-loop follower', () => {
 
   // Simulates a phone: frames of uneven length (some dropped) and an audio
   // clock that only advances in 23 ms steps, at a rehearsal tempo factor.
-  function run(tempo: number) {
-    const follower = new FlowFollower();
+  function run(tempo: number, settings = DEFAULT_FOLLOWER) {
+    const follower = new FlowFollower({ ...settings });
     const out: Array<{ wall: number; trueMs: number; x: number; v: number }> = [];
     let wall = 0;
     let frame = 0;
@@ -201,5 +201,22 @@ describe('closed-loop follower', () => {
       expect(x).toBeLessThanOrEqual(ref + 1e-9);
     }
     expect(ref - follower.x).toBeLessThan(0.5);
+  });
+
+  it('reads its settings from the address within safe limits', () => {
+    expect(followerFromQuery('')).toEqual(DEFAULT_FOLLOWER);
+    expect(followerFromQuery('?wn=3&amax=800&zeta=1.2')).toMatchObject({ omega: 3, maxAccel: 800, zeta: 1.2 });
+    expect(followerFromQuery('?wn=0&zeta=0.3&amax=x')).toMatchObject({ omega: 1, zeta: 1, maxAccel: DEFAULT_FOLLOWER.maxAccel });
+  });
+
+  it('reports the expected tracking error for several loop speeds', () => {
+    const rows: string[] = [];
+    for (const omega of [3, 5, 8, 14]) {
+      const { out } = run(1, { ...DEFAULT_FOLLOWER, omega, maxAccel: omega <= 5 ? 1500 : 4000 });
+      let worst = 0;
+      for (const p of out.slice(10)) worst = Math.max(worst, Math.abs(p.x - flowX(track, p.trueMs)));
+      rows.push(`ω=${omega}: ${worst.toFixed(2)} px`);
+      expect(worst).toBeLessThan(8);
+    }
   });
 });

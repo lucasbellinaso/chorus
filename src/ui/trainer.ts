@@ -527,6 +527,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         errMs: Math.round(stats.errMs),
         js: stats.js.toFixed(1),
       });
+      const f = state.view?.followerSettings;
+      if (f) fpsBox.textContent += ` · ω ${f.omega} rad/s · ζ ${f.zeta} · amax ${f.maxAccel} px/s²`;
       Object.assign(stats, { since: now, frames: 0, worst: 0, steps: 0, errPx: 0, errMs: 0, js: 0 });
     }
   }
@@ -831,8 +833,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   async function showNotation(xml: string, score: Score): Promise<void> {
     notationStatus.textContent = t('notation.loading');
     try {
-      const { NotationView } = await import('../notation/osmd-view');
-      state.view ??= new NotationView(sheet);
+      const [{ NotationView }, { followerFromQuery }] = await Promise.all([import('../notation/osmd-view'), import('../notation/flow')]);
+      if (!state.view) {
+        state.view = new NotationView(sheet);
+        state.view.setFollowerSettings(followerFromQuery(options.search));
+      }
       await state.view.load(xml, score, state.layout, state.timeline);
       state.view.emphasizePart(state.voice);
       state.view.showOnlyPart(state.onlyMine ? state.voice : null);
