@@ -82,6 +82,13 @@ describe('voice modes: sound and score', () => {
     const mix = voiceMix(choice);
     expect(mix.T).toEqual({ gain: 1, mute: false });
     expect(mix.S).toEqual({ gain: 0.3, mute: false });
+    expect(mix.Pno).toEqual({ gain: 0.3, mute: false }); // accompaniment as soft as the other voices
+  });
+
+  it('mutes the instruments with their button, whatever the mode', () => {
+    expect(voiceMix({ ...base, instrumentsOn: false }).Pno).toEqual({ gain: 0.8, mute: true });
+    expect(voiceMix({ ...base, selected: ['T'], mode: 'highlight', instrumentsOn: false }).Vn).toEqual({ gain: 0.3, mute: true });
+    expect(voiceMix(base).Vn).toEqual({ gain: 0.8, mute: false });
   });
 
   it('"only" draws only the chosen voice and silences the other voices, leaving the instruments playing', () => {
@@ -91,7 +98,7 @@ describe('voice modes: sound and score', () => {
     const mix = voiceMix(choice);
     expect(mix.T!.mute).toBe(false);
     expect(['S', 'A', 'B'].every((id) => mix[id]!.mute)).toBe(true);
-    expect(mix.Vn).toBeUndefined(); // instruments follow only their own button
+    expect(mix.Vn).toEqual({ gain: 0.8, mute: false }); // the accompaniment left keeps its level
   });
 
   it('with a voice chosen and both modes off, all voices sound and show alike', () => {

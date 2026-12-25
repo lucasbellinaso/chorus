@@ -1,6 +1,7 @@
 // How each part sounds while some voices are chosen for rehearsal. With no
 // choice every part keeps its usual sound. With a choice, the chosen voices
-// play with a bright piano sound in the middle of the stereo picture, so the
+// play with a clarinet sound (a bright synthesized tone until the
+// recorded sounds arrive) in the middle of the stereo picture, so the
 // line to follow stands out by its sound and not only by its volume; the
 // other voices get a soft, round tone set a little to the left and right.
 // Accompaniment keeps its own sound (an accompanying piano stays a darker,

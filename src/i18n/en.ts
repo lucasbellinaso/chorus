@@ -30,7 +30,7 @@ export const en = {
   'voice.instruments': 'Instruments',
   'voice.instrumentsLabel': 'Play and show the instruments',
   'voice.highlight': 'Highlight my voice',
-  'voice.highlightLabel': 'Bring the chosen voice forward: piano sound in the middle, the others softer',
+  'voice.highlightLabel': 'Bring the chosen voice forward: clarinet sound in the middle, the other voices and the instruments softer',
   'voice.onlyMineShort': 'Only my voice',
   'voice.modeLabel': 'What to do with your voice',
   'voiceName.soprano': 'Soprano',

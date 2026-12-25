@@ -1,7 +1,7 @@
 // Tone.js implementation of AudioBackend. Tone.js is loaded only when the
 // user first presses play, so opening a score does not download audio code.
 // Sound: recorded instrument samples (audio/samples.ts) once they have
-// downloaded: a choir sound for the voices, a piano for the voices chosen
+// downloaded: a choir sound for the voices, a clarinet for the voices chosen
 // for rehearsal, and piano, organ or strings for the accompaniment. Before
 // the samples arrive, or if they cannot be downloaded, each part falls back
 // to a synthesized tone made in the browser.

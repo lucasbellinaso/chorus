@@ -49,4 +49,5 @@ base='out'
 if which in('all','piano'): render('piano',0,21,108,3,2.2,0.6,90,f'{base}/piano')
 if which in('all','choir'): render('choir',52,36,84,3,5.0,0.5,100,f'{base}/choir')
 if which in('all','organ'): render('organ',19,24,96,3,5.0,0.4,100,f'{base}/organ')
+if which in('all','clarinet'): render('clarinet',71,36,96,3,5.0,0.4,100,f'{base}/clarinet')
 if which in('all','strings'): render('strings',48,28,100,3,5.0,0.5,100,f'{base}/strings')

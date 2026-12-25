@@ -102,7 +102,13 @@ export function toggleMode(mode: VoiceMode, tapped: Exclude<VoiceMode, 'none'>):
   return mode === tapped ? 'none' : tapped;
 }
 
-/** Sound of each singing part; instruments follow only their own button. */
+/**
+ * Volume and mute of every part. "highlight" brings the chosen voices
+ * forward and sets the other voices and the instruments softer, so the
+ * chosen voice stands out over the accompaniment. "only"
+ * silences the other voices and keeps the instruments at their usual level,
+ * as the only accompaniment left. The instruments' own button mutes them.
+ */
 export function voiceMix(choice: VoiceChoice): Record<string, { gain: number; mute: boolean }> {
   const mode = activeMode(choice);
   const out: Record<string, { gain: number; mute: boolean }> = {};
@@ -111,10 +117,11 @@ export function voiceMix(choice: VoiceChoice): Record<string, { gain: number; mu
     if (mode === 'none') out[id] = { gain: DEFAULT_MIX.gain, mute: false };
     else out[id] = { gain: chosen ? SELECTED_GAIN : OTHER_GAIN, mute: mode === 'only' && !chosen };
   }
+  for (const id of choice.instrumentIds) out[id] = { gain: mode === 'highlight' ? OTHER_GAIN : DEFAULT_MIX.gain, mute: !choice.instrumentsOn };
   return out;
 }
 
-/** Voices that get the lead (piano) sound. */
+/** Voices that get the lead (clarinet) sound. */
 export function leadVoices(choice: VoiceChoice): string[] {
   return activeMode(choice) === 'none' ? [] : [...choice.selected];
 }

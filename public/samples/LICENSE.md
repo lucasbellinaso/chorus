@@ -1,11 +1,11 @@
 # Recorded instrument sounds
 
-The files in this folder (piano, choir, organ, strings; one MP3 every three
+The files in this folder (piano, choir, organ, strings, clarinet; one MP3 every three
 semitones) were rendered by the Chorus project with FluidSynth from
 "MS Basic.sf3", which is MuseScore_General version 0.2, taken from the
 MuseScore repository (github.com/musescore/MuseScore, share/sound, commit
 ecad661). Presets used: 000:000 Grand Piano, 000:052 Choir Aahs,
-000:019 Church Organ, 000:048 Strings. Each note was played alone, without
+000:019 Church Organ, 000:048 Strings, 000:071 Clarinet. Each note was played alone, without
 reverb or chorus, made mono, levelled with one gain per instrument and
 trimmed.
 

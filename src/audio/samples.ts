@@ -7,7 +7,7 @@
 import type { Part } from '../model/score';
 import type { Timbre } from './timbre';
 
-export type SampleKind = 'piano' | 'choir' | 'organ' | 'strings';
+export type SampleKind = 'piano' | 'choir' | 'organ' | 'strings' | 'clarinet';
 
 /** MIDI range of each set of files, one file every STEP semitones from low. */
 export const SAMPLE_SETS: Record<SampleKind, { low: number; high: number }> = {
@@ -15,6 +15,7 @@ export const SAMPLE_SETS: Record<SampleKind, { low: number; high: number }> = {
   choir: { low: 36, high: 84 },
   organ: { low: 24, high: 96 },
   strings: { low: 28, high: 100 },
+  clarinet: { low: 36, high: 96 },
 };
 export const SAMPLE_STEP = 3;
 
@@ -32,7 +33,9 @@ export function sampleKindFor(part: Part, timbre: Timbre): SampleKind {
     if (part.family === 'strings') return 'strings';
     return 'piano';
   }
-  return timbre === 'lead' ? 'piano' : 'choir';
+  // The voice being highlighted: a clarinet, which holds long notes (a piano
+  // fades) and does not blend into a piano accompaniment.
+  return timbre === 'lead' ? 'clarinet' : 'choir';
 }
 
 /** Sampled notes to download for the range low..high (MIDI), with one file of margin. */
