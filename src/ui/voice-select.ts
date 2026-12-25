@@ -117,6 +117,19 @@ export interface VoiceChoice {
   mode: VoiceMode;
   /** The "Instrumentos" button. */
   instrumentsOn: boolean;
+  /** Choices made per instrument in the settings, which win over the mode. */
+  instrumentSettings?: Readonly<Record<string, InstrumentSetting>>;
+}
+
+/**
+ * One instrument's row in the settings: its volume, whether it plays and
+ * whether it is drawn (a conductor playing the piano part wants to see it,
+ * even with "Só a minha voz"). Unset means as the mode has it.
+ */
+export interface InstrumentSetting {
+  gain?: number;
+  play?: boolean;
+  show?: boolean;
 }
 
 /** Volume of a chosen voice and of the others while one is highlighted. */
@@ -163,7 +176,10 @@ export function voiceMix(choice: VoiceChoice): Record<string, { gain: number; mu
     else out[id] = { gain: chosen ? SELECTED_GAIN : OTHER_GAIN, mute: mode === 'only' && !chosen };
   }
   const instrumentGain = mode === 'highlight' ? OTHER_GAIN : mode === 'only' ? DEFAULT_MIX.gain : INSTRUMENT_GAIN;
-  for (const id of choice.instrumentIds) out[id] = { gain: instrumentGain, mute: !choice.instrumentsOn };
+  for (const id of choice.instrumentIds) {
+    const own = choice.instrumentSettings?.[id];
+    out[id] = { gain: own?.gain ?? instrumentGain, mute: !choice.instrumentsOn || own?.play === false };
+  }
   return out;
 }
 
@@ -179,14 +195,15 @@ export function emphasizedPartIds(choice: VoiceChoice): string[] | null {
 
 /**
  * Parts drawn in the score, or null for every part. "only" draws just the
- * chosen voices (the instruments are heard, not drawn). The PDF holds the
- * chosen voices (all when none is chosen) plus the instruments that are on.
+ * chosen voices (the instruments are heard, not drawn), unless an
+ * instrument is set to show. The PDF holds the chosen voices (all when none
+ * is chosen) plus the instruments that are on, as the settings say.
  */
 export function shownPartIds(choice: VoiceChoice, forPdf = false): string[] | null {
   const any = choice.selected.length > 0;
   const only = activeMode(choice) === 'only';
   const voices = any && (forPdf || only) ? choice.selected : choice.voiceIds;
-  const instruments = choice.instrumentsOn && (forPdf || !only) ? choice.instrumentIds : [];
+  const instruments = choice.instrumentsOn ? choice.instrumentIds.filter((id) => choice.instrumentSettings?.[id]?.show ?? (forPdf || !only)) : [];
   const ids = [...choice.voiceIds.filter((id) => voices.includes(id)), ...instruments];
   return ids.length === choice.voiceIds.length + choice.instrumentIds.length ? null : ids;
 }

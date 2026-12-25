@@ -412,3 +412,13 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   .save-prompt { left: calc(var(--side-width, 56px) + 8px); }
 }
 .reset-prefs { margin-top: 12px; min-height: 48px; }
+/* Instruments in the settings: one card per instrument, big toggles. */
+.instrument-settings[hidden] { display: none; }
+.instrument-list { display: flex; flex-direction: column; gap: 10px; }
+.instrument-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.instrument-head .part-name { font-weight: 700; font-size: 1.05rem; }
+.instrument-toggles { display: flex; gap: 8px; }
+.instrument-toggle { flex: 1; min-height: 48px; font-size: 1rem; border: 1px solid #cbd5df; border-radius: 9px; background: #fff; color: var(--brand); }
+.instrument-toggle[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: #fff; text-decoration: none; font-weight: 700; }
+.instrument-toggle[aria-pressed='true']::before { content: '✓ '; }
+.instrument-toggle:disabled { opacity: 0.45; }

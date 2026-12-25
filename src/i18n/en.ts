@@ -128,12 +128,18 @@ export const en = {
   'library.lastUsed': 'opened {date}',
   'library.delete': 'Delete {title}',
   'library.deleteConfirm': 'Delete “{title}” from your songs?',
-  'library.savePrompt': 'Save this song on your phone?',
+  'library.savePrompt': 'Save this song on this device?',
   'library.save': 'Save',
   'library.notNow': 'Not now',
-  'library.saved': 'Song saved on your phone, in My songs.',
+  'library.saved': 'Song saved on this device, in My songs.',
   'prefs.reset': 'Restore defaults',
   'prefs.resetDone': 'Done. The app no longer remembers your voice and settings for new songs.',
+  'instruments.title': 'Instruments',
+  'instruments.hint': 'Each one is saved with this song on this device.',
+  'instruments.play': 'Play',
+  'instruments.playLabel': 'Play {part}',
+  'instruments.show': 'Show in the score',
+  'instruments.showLabel': 'Show {part} in the score',
 } as const;
 
 export type MessageKey = keyof typeof en;

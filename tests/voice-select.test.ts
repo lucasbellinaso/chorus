@@ -138,3 +138,25 @@ describe('voiceInitials', () => {
     expect(voiceInitials(['Melodia', 'Marcha'])).toEqual(['Ml', 'Mr']);
   });
 });
+
+describe('instrument settings', () => {
+  const base = { voiceIds: ['S', 'A', 'T', 'B'], instrumentIds: ['Vn', 'Pno'], selected: ['T'], mode: 'only' as VoiceMode, instrumentsOn: true };
+
+  it('shows an instrument set to show, even with Só a minha voz', () => {
+    expect(shownPartIds(base)).toEqual(['T']);
+    expect(shownPartIds({ ...base, instrumentSettings: { Pno: { show: true } } })).toEqual(['T', 'Pno']);
+    expect(shownPartIds({ ...base, mode: 'none', selected: [], instrumentSettings: { Vn: { show: false } } })).toEqual(['S', 'A', 'T', 'B', 'Pno']);
+    expect(shownPartIds({ ...base, instrumentsOn: false, instrumentSettings: { Pno: { show: true } } })).toEqual(['T']);
+  });
+
+  it('puts in the PDF what the settings show', () => {
+    expect(shownPartIds({ ...base, instrumentSettings: { Vn: { show: false } } }, true)).toEqual(['T', 'Pno']);
+  });
+
+  it('plays each instrument at its own volume, or not at all', () => {
+    const mix = voiceMix({ ...base, mode: 'highlight', instrumentSettings: { Pno: { gain: 0.7 }, Vn: { play: false } } });
+    expect(mix.Pno).toEqual({ gain: 0.7, mute: false });
+    expect(mix.Vn).toEqual({ gain: 0.3, mute: true });
+    expect(voiceMix({ ...base, instrumentsOn: false, instrumentSettings: { Pno: { play: true } } }).Pno!.mute).toBe(true);
+  });
+});
