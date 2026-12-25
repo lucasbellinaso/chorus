@@ -1,6 +1,6 @@
 // Transport icons drawn as simple inline SVG shapes (no icon library).
 // They inherit the button's text colour; buttons carry translated labels.
-export type IconName = 'play' | 'pause' | 'start' | 'prev' | 'next' | 'loop' | 'more' | 'settings' | 'close' | 'folder' | 'share' | 'download' | 'solo' | 'pdf' | 'metronome' | 'star' | 'piano';
+export type IconName = 'play' | 'pause' | 'start' | 'prev' | 'next' | 'loop' | 'more' | 'settings' | 'close' | 'folder' | 'share' | 'download' | 'solo' | 'pdf' | 'metronome' | 'speaker' | 'piano';
 
 const PATHS: Record<IconName, string> = {
   play: '<path d="M8 5v14l11-7z"/>',
@@ -17,7 +17,7 @@ const PATHS: Record<IconName, string> = {
   solo: '<path d="M3 7h18v1.5H3zM3 10.5h18V12H3zM3 14h18v1.5H3zM9 3h2v11.2a3 3 0 1 1-2-2.8z"/>',
   pdf: '<path d="M6 2h8l5 5v15H6zM8 4v16h9V8h-4V4zM11.5 10h2v4.2l1.6-1.6 1.4 1.4-4 4-4-4 1.4-1.4 1.6 1.6z"/>',
   metronome: '<path d="M9 3h6l4 18H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 16 17.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16" r="1.8"/><path d="M6 18h12v2H6z"/>',
-  star: '<path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>',
+  speaker: '<path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   piano: '<path d="M3 4h18v16H3zM5 6v12h2.5v-5H6.5V6zm4.5 0v7h-1v5h3.5v-5h-1V6zm4.5 0v7h-1v5h3.5v-5h-1V6zm4 0v7h-1v5H19V6z" fill-rule="evenodd"/>',
   loop: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"/>',
 };
