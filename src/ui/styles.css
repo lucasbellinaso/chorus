@@ -294,3 +294,15 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   .voice-picker .chips > .chip { min-height: 44px; }
   .control-row .control-button { flex: 0 0 auto; flex-direction: row; min-height: 44px; gap: 4px; }
 }
+/* Controls share the row by their words: each gets at least its longest
+   word, so "Destacar minha voz" wraps to two lines and no word is cut. */
+.control-row { display: grid; grid-auto-flow: column; grid-auto-columns: auto; }
+.control-row .control-button { min-width: auto; }
+.control-row .pdf-button { min-width: 48px; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .control-row .control-button { max-width: 150px; text-align: left; }
+}
+/* "On" controls keep their normal weight so a pressed button does not grow
+   and push its neighbours; the fill and the check mark show the state. */
+.control-row .control-button[aria-pressed='true'] { font-weight: 400; }
+.control-row .control-button { padding-left: 4px; padding-right: 4px; }
