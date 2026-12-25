@@ -96,10 +96,14 @@ export interface ScoreEvent {
   pitches: Pitch[];
   lyrics: Lyric[];
   /**
-   * Loudness from the score's marks (p, f, crescendo, accents) as a gain
-   * relative to mezzo-forte; absent means 1.
+   * Level of the passage from the score's marks (p, f, crescendo) as a gain
+   * relative to mezzo-forte; absent means 1. The player eases into it.
    */
   dynamics?: number;
+  /** The note's own push over that level (accent, sf, fp's attack); absent means 1. */
+  accent?: number;
+  /** The level changes at once here (subito, fp) instead of easing. */
+  dynamicsSudden?: boolean;
 }
 
 export interface TempoChange {

@@ -23,8 +23,12 @@ export interface TimelineNote {
   midi: number;
   startMs: number;
   endMs: number;
-  /** Loudness from the score's marks, relative to mezzo-forte (1). */
-  gain: number;
+  /** Level of the passage from the score's marks, relative to mezzo-forte (1). */
+  level: number;
+  /** The note's own accent over that level (1 = none). */
+  accent: number;
+  /** The level jumps here (subito, fp) instead of easing. */
+  sudden: boolean;
 }
 
 export interface TimelineEvent {
@@ -225,7 +229,9 @@ export function buildTimeline(score: Score): PlaybackTimeline {
           midi: pitch.midi,
           startMs: evStart,
           endMs: evEnd,
-          gain: event.dynamics ?? 1,
+          level: event.dynamics ?? 1,
+          accent: event.accent ?? 1,
+          sudden: event.dynamicsSudden ?? false,
         };
         notes.push(note);
         if (pitch.tieStart) openTies.set(key, note);
