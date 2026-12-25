@@ -20,6 +20,7 @@ import {
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
+import { isVoiceOn, toggleVoice } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -32,7 +33,8 @@ interface State {
   player?: Player;
   view?: NotationView;
   mix: Record<string, PartMix>;
-  voice: string | null;
+  /** Chosen voices; empty means all. */
+  voices: string[];
   metronome: MetronomeSettings;
   onlyMine: boolean; // individual-part view: draw only the chosen voice
   layout: NotationLayout;
@@ -83,7 +85,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const initial = parseSettings(options.search);
   const state: State = {
     mix: {},
-    voice: null,
+    voices: [],
     metronome: { ...DEFAULT_METRONOME },
     onlyMine: false,
     layout: 'flow',
@@ -233,13 +235,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (render) renderMixer();
   }
 
+  /** Tap on a voice button, or on "Todas" (null). */
   function selectVoice(partId: string | null): void {
-    state.voice = partId;
+    const all = (state.score?.parts ?? []).map((p) => p.id);
+    state.voices = partId === null ? [] : toggleVoice(state.voices, partId, all);
+    if (state.voices.length === 0) state.onlyMine = false;
     for (const part of state.score?.parts ?? []) {
-      const gain = partId === null ? DEFAULT_MIX.gain : part.id === partId ? SELECTED_GAIN : OTHER_GAIN;
+      const gain = state.voices.length === 0 ? DEFAULT_MIX.gain : state.voices.includes(part.id) ? SELECTED_GAIN : OTHER_GAIN;
       setMix(part.id, { gain }, false);
     }
-    state.view?.emphasizePart(partId);
+    state.view?.emphasizePart(state.voices);
     applyPartView();
     renderMixer();
     renderVoices();
@@ -247,7 +252,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function applyPartView(): void {
-    state.view?.showOnlyPart(state.onlyMine ? state.voice : null);
+    state.view?.showOnlyPart(state.onlyMine ? state.voices : null);
     lastMeasure = -1;
     renderHighlight();
   }
@@ -292,7 +297,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const measures = state.score.measures;
     const settings: RehearsalSettings = { tempo: state.tempo };
     if (state.scorePath && !state.isDemo) settings.score = state.scorePath;
-    if (state.voice) settings.voice = state.voice;
+    if (state.voices.length) settings.voices = state.voices;
     if (state.loop.on) settings.loop = { from: measures[state.loop.from]?.number ?? '', to: measures[state.loop.to]?.number ?? '' };
     options.onAddressChange(serializeSettings(settings, location.search), state.fromLink ? location.hash : '');
   }
@@ -304,16 +309,17 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const choices: Array<{ id: string | null; label: string }> = [{ id: null, label: t('voice.all') }, ...parts.map((p) => ({ id: p.id, label: p.name }))];
     voiceButtons.replaceChildren(
       ...choices.map((choice) => {
-        const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.voice === choice.id) }, choice.label);
+        const pressed = choice.id === null ? state.voices.length === 0 : isVoiceOn(state.voices, choice.id);
+        const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(pressed) }, choice.label);
         button.addEventListener('click', () => selectVoice(choice.id));
         return button;
       }),
     );
     setIcon(onlyMineButton, 'solo', t('voice.onlyMine'));
-    onlyMineButton.append(el('span', {}, t('voice.onlyMineShort')));
+    onlyMineButton.append(el('span', {}, state.voices.length > 1 ? t('voice.onlyMinePlural') : t('voice.onlyMineShort')));
     delete onlyMineButton.dataset.icon; // text appended after the icon: rebuild next time
     onlyMineButton.setAttribute('aria-pressed', String(state.onlyMine));
-    onlyMineButton.disabled = state.voice === null;
+    onlyMineButton.disabled = state.voices.length === 0;
     pdfButton.innerHTML = iconSvg('pdf');
     pdfButton.append(el('span', {}, t('pdf.button')));
     pdfButton.setAttribute('aria-label', t('pdf.label'));
@@ -344,7 +350,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!state.view) return;
     notationStatus.textContent = t('notation.loading');
     await state.view.setLayout(layout);
-    state.view.emphasizePart(state.voice);
+    state.view.emphasizePart(state.voices);
+    state.view.showOnlyPart(state.onlyMine ? state.voices : null);
     notationStatus.textContent = '';
     lastMeasure = -1;
     renderHighlight();
@@ -704,7 +711,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     status.textContent = t('pdf.making');
     try {
       const { buildScorePdf, pdfFileName } = await import('../notation/pdf-export');
-      const partIds = state.voice ? [state.voice] : undefined;
+      const partIds = state.voices.length ? state.voices : undefined;
       const blob = await buildScorePdf({ xml: state.xml, score: state.score, partIds });
       const url = URL.createObjectURL(blob);
       const link = el('a', { href: url, download: pdfFileName(state.score, partIds) });
@@ -897,7 +904,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.xml = xml;
       sharePanel.hidden = true;
       state.mix = {};
-      state.voice = null;
+      state.voices = [];
+      state.onlyMine = false;
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
       abStart = null;
       applyPending(score);
@@ -921,9 +929,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const settings = pending;
     pending = undefined;
     if (!settings) return;
-    if (settings.voice && score.parts.some((p) => p.id === settings.voice)) {
-      state.voice = settings.voice;
-      for (const part of score.parts) state.mix[part.id] = { ...DEFAULT_MIX, gain: part.id === settings.voice ? SELECTED_GAIN : OTHER_GAIN };
+    const known = (settings.voices ?? []).filter((id) => score.parts.some((p) => p.id === id));
+    if (known.length > 0 && known.length < score.parts.length) {
+      state.voices = score.parts.map((p) => p.id).filter((id) => known.includes(id));
+      for (const part of score.parts) state.mix[part.id] = { ...DEFAULT_MIX, gain: state.voices.includes(part.id) ? SELECTED_GAIN : OTHER_GAIN };
     }
     if (settings.loop) {
       const from = score.measures.findIndex((m) => m.number === settings.loop!.from);
@@ -941,9 +950,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         state.view.setFollowerSettings(followerFromQuery(options.search));
       }
       await state.view.load(xml, score, state.layout, state.timeline);
-      state.view.emphasizePart(state.voice);
+      state.view.emphasizePart(state.voices);
       state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
-      state.view.showOnlyPart(state.onlyMine ? state.voice : null);
+      state.view.showOnlyPart(state.onlyMine ? state.voices : null);
       notationStatus.textContent = '';
     } catch (error) {
       console.error(error);

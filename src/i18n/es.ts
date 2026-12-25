@@ -29,6 +29,7 @@ export const es: Messages = {
   'settings.label': 'Ajustes del ensayo',
   'settings.close': 'Cerrar',
   'voice.onlyMineShort': 'Solo mi voz',
+  'voice.onlyMinePlural': 'Solo mis voces',
   'pdf.button': 'PDF',
   'pdf.label': 'Descargar un PDF de las voces elegidas',
   'pdf.making': 'Generando el PDF…',

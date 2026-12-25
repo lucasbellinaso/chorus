@@ -68,13 +68,20 @@ export function collectGlyphs(osmd: Osmd, OctaveXmlDifference: number): GlyphInf
   return glyphs;
 }
 
+/** One part, several, or null/empty for all. */
+function toPartSet(parts: string | string[] | null): Set<string> | null {
+  if (parts === null) return null;
+  const list = typeof parts === 'string' ? [parts] : parts;
+  return list.length > 0 ? new Set(list) : null;
+}
+
 export class NotationView {
   private osmd: Osmd | undefined;
   private score: Score | undefined;
   private map: RenderMap<Element> = { elements: new Map(), lyrics: new Map(), unmatched: 0 };
   private owners = new Map<Element, string>();
   private active = new Set<string>();
-  private emphasizedPart: string | null = null;
+  private emphasizedParts: Set<string> | null = null;
   private resizeObserver: ResizeObserver | undefined;
   private lastWidth = 0;
   private renderTimer = 0;
@@ -84,7 +91,7 @@ export class NotationView {
   private timeline: PlaybackTimeline | undefined;
   private track: FlowTrack = { times: [], xs: [], slopes: [] };
   private lastOffset = Number.NaN;
-  private onlyPart: string | null = null;
+  private onlyParts: Set<string> | null = null;
   private loopMarks: { from: number; to: number } | null = null;
   /** The moving drawing and the box width, cached so a frame reads no layout. */
   private page: HTMLElement | null = null;
@@ -282,18 +289,20 @@ export class NotationView {
    * Draws only this part's staff (individual-part view), or every part for
    * null. Re-renders the score, so call it only when the choice changes.
    */
-  showOnlyPart(partId: string | null): void {
-    this.onlyPart = partId;
+  showOnlyPart(parts: string | string[] | null): void {
+    this.onlyParts = toPartSet(parts);
     if (this.applyPartVisibility()) this.render();
   }
 
-  /** Sets OSMD instrument visibility from onlyPart; true if anything changed. */
+  /** Sets OSMD instrument visibility from onlyParts; true if anything changed. */
   private applyPartVisibility(): boolean {
     if (!this.osmd || !this.score) return false;
-    const index = this.onlyPart === null ? -1 : this.score.parts.findIndex((p) => p.id === this.onlyPart);
+    const only = this.onlyParts;
+    const parts = this.score.parts;
     let changed = false;
     this.osmd.Sheet.Instruments.forEach((instrument, i) => {
-      const visible = index < 0 || i === index;
+      const id = parts[i]?.id;
+      const visible = only === null || (id !== undefined && only.has(id));
       if (instrument.Visible !== visible) {
         instrument.Visible = visible;
         changed = true;
@@ -302,9 +311,9 @@ export class NotationView {
     return changed;
   }
 
-  /** Dims every part except partId; null shows all parts equally. */
-  emphasizePart(partId: string | null): void {
-    this.emphasizedPart = partId;
+  /** Dims every part except the given ones; null (or none) shows all parts equally. */
+  emphasizePart(parts: string | string[] | null): void {
+    this.emphasizedParts = toPartSet(parts);
     this.applyEmphasis();
   }
 
@@ -343,7 +352,7 @@ export class NotationView {
   private applyEmphasis(): void {
     if (!this.score) return;
     for (const event of this.score.events) {
-      this.setClass(event.id, DIMMED_CLASS, this.emphasizedPart !== null && event.partId !== this.emphasizedPart);
+      this.setClass(event.id, DIMMED_CLASS, this.emphasizedParts !== null && !this.emphasizedParts.has(event.partId));
     }
   }
 

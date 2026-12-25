@@ -29,6 +29,7 @@ export const en = {
   'settings.label': 'Rehearsal settings',
   'settings.close': 'Close',
   'voice.onlyMineShort': 'Only my voice',
+  'voice.onlyMinePlural': 'Only my voices',
   'pdf.button': 'PDF',
   'pdf.label': 'Download a PDF of the chosen voices',
   'pdf.making': 'Making the PDF…',
