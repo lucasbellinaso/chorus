@@ -1,24 +1,26 @@
 # Development roadmap
 
-All stages are proposed. Implementation begins only after explicit maintainer approval following EEVL stabilization.
+All stages are proposed. The maintainer authorized starting work on 2026-12-25; each stage still needs approval before it begins.
 
 ## 0 — Research and planning
-Audit MuseScore reuse and dependencies; evaluate browser notation and audio libraries; verify licenses and a redistributable William Byrd Ave Verum Corpus score; define canonical model and acceptance tests.
+Audit MuseScore reuse and dependencies; evaluate browser notation and audio libraries; verify licenses and a redistributable William Byrd Ave Verum Corpus score; define canonical model and acceptance tests. Findings and proposals: [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
+
+Decided on 2026-12-25: the validation score will be a Chorus edition transcribed from the 1605 *Gradualia* print and published as MusicXML under CC0 1.0, with documented provenance and editorial policy; the Harry Boulton 2017 edition is a checking reference only.
 
 ## 1 — Trainer MVP
-Import a supported MusicXML score; open a bundled score by URL; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
+Import a supported MusicXML score; open a bundled score by URL; open a MusicXML or MXL file chosen from the user's device, processed locally and never uploaded; proposed: open a `.mscz` file by converting it to MusicXML with webmscore, loaded only when needed, if files from current MuseScore 4 versions load correctly; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
 
 ## 2 — Flow Mode (first public release requirement)
 Continuous horizontal notation, fixed playhead, active note/rest and lyric highlighting, selected voice emphasis, full-score and individual-part views. Verify visual/audio synchronization and mobile performance. Add offline caching and shareable rehearsal settings. Release only after core mobile rehearsal works reliably.
 
 ## 3 — Library and compatibility
-Expand legally redistributable repertoire with provenance metadata. Improve MusicXML coverage and investigate MSCX/MSCZ support. Add search and filters.
+Expand legally redistributable repertoire with provenance metadata. Improve MusicXML coverage and MSCX/MSCZ support (native reading or the official MuseScore web build, if it gains a usable API). Add search and filters.
 
 ## 4 — Optional vocal training
-Listen, Sing Along and Challenge modes; opt-in local pitch/rhythm feedback, calibration and accessible noncompetitive feedback.
+Listen, Sing Along and Challenge modes; opt-in local pitch/rhythm feedback, calibration and accessible noncompetitive feedback. Candidate: Pitchy (MIT), with CREPE (MIT) or Basic Pitch (Apache-2.0) if needed.
 
 ## 5 — Editor and advanced features
-Incremental score editing and export, licensed singing synthesis, conductor-led group synchronization feasibility study. No commitment to full MuseScore parity.
+Incremental score editing and export (Smoosic, MIT, and MuseScore as references), licensed singing synthesis (OpenUtau and DiffSinger, both MIT code, with voice banks and models checked separately; prefer pre-rendered voices), conductor-led group synchronization feasibility study. No commitment to full MuseScore parity.
 
 ## Release policy
 Prefer small PRs, tests and documented limitations. Avoid scope expansion before the first release is stable.

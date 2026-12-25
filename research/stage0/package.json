@@ -1,0 +1,22 @@
+{
+  "name": "chorus-stage0-spikes",
+  "private": true,
+  "description": "Throwaway Stage 0 spikes. Not part of the app and not a dependency decision.",
+  "type": "module",
+  "scripts": {
+    "fixture": "python3 -I gen_fixture.py fixtures/satb-synthetic.musicxml",
+    "verovio": "node spike-verovio.mjs fixtures/satb-synthetic.musicxml",
+    "osmd": "node spike-osmd.mjs fixtures/satb-synthetic.musicxml",
+    "alphatab": "node spike-alphatab.mjs fixtures/satb-synthetic.musicxml",
+    "webmscore": "node spike-webmscore.mjs fixtures/satb-synthetic.musicxml",
+    "flow": "node spike-flow.mjs fixtures/satb-synthetic-32bars.musicxml",
+    "fixture32": "python3 -I gen_fixture.py fixtures/satb-synthetic-32bars.musicxml 8"
+  },
+  "devDependencies": {
+    "@coderline/alphatab": "1.9.0",
+    "jsdom": "31.3.0",
+    "opensheetmusicdisplay": "3.0.0",
+    "verovio": "6.5.0",
+    "webmscore": "1.2.1"
+  }
+}

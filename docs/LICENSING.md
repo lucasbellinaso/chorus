@@ -12,7 +12,12 @@ Composition, edition/engraving, arrangement, lyrics/translation, recording, soun
 For each bundled score or asset, record title, composer/creator, editor/arranger where applicable, source URL, license or public-domain basis, attribution, modifications and verification date. Keep content licenses separate from software licensing. Do not bundle assets with unclear redistribution rights.
 
 ## Initial validation
-William Byrd's Ave Verum Corpus is the proposed test work. Select and document a legally redistributable edition before adding the score; no score or recording is included by this planning commit.
+William Byrd's Ave Verum Corpus is the test work. Decided on 2026-12-25: Chorus will make its own edition, transcribed from a public-domain source of the 1605 *Gradualia* print and published as MusicXML under CC0 1.0 (chosen by the maintainer on 2026-12-25), so choirs can copy, change and share it without having to credit the source. Record the source copy (library, shelfmark, URL, access date and any terms of use for the images), the editorial policy and every correction. The 2017 edition by Harry Boulton, whose notice allows the PDF to be "freely distributed, duplicated, performed or recorded" but does not mention modification, is used only as a checking reference and is not stored in the repository. No score or recording is included yet.
+
+A notice that allows a file to be copied and distributed does not by itself allow publishing a modified or converted version (for example a MusicXML made from a PDF). Check that derivatives are allowed before converting.
+
+## User-provided scores
+The Trainer may open MusicXML files chosen by the user on their own device. Such files are processed locally, are not uploaded and are not added to the repository or library; responsibility for their rights stays with the user.
 
 ## Privacy
 No mandatory accounts or tracking. Future microphone features should process audio locally by default, request permission explicitly and avoid uploading recordings. Review any future external services separately.
