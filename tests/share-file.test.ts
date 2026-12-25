@@ -16,8 +16,8 @@ describe('share file', () => {
     expect(html).toContain('Ave &lt;Verum&gt; &amp; &quot;Corpus&quot;');
     expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|<img/); // nothing from elsewhere
     const payload = scoreFromShareFile(html);
-    expect(payload).toMatch(/^s3\./);
-    expect(parseMusicXml(await decodeScore(`#${payload}`))).toEqual(parseMusicXml(xml));
+    expect(payload).toMatch(/^s4\./);
+    expect(parseMusicXml((await decodeScore(`#${payload}`)).xml)).toEqual(parseMusicXml(xml));
     expect(isShareFile(new TextEncoder().encode(html), 'x.bin')).toBe(true);
   });
 

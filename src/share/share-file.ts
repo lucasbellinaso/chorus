@@ -59,7 +59,7 @@ ${file.composer.trim() ? `<p class="composer">${escapeHtml(file.composer.trim())
 
 /** The score part of the link in a page made by buildShareFile, if any. */
 export function scoreFromShareFile(html: string): string | null {
-  const match = /id="chorus-open"\s+href="[^"#]*#(s[123]\.[^"]+)"/.exec(html);
+  const match = /id="chorus-open"\s+href="[^"#]*#(s\d\.[^"]+)"/.exec(html);
   return match?.[1] ? match[1].replace(/&amp;/g, '&') : null;
 }
 

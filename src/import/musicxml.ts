@@ -39,6 +39,7 @@ export type ImportErrorCode =
   | 'no-parts'
   | 'zip-invalid'
   | 'link-cut'
+  | 'link-old'
   | 'zip-unsupported'
   | 'mxl-no-score'
   | 'mscz-incomplete'

@@ -59,19 +59,54 @@ describe('compact score text', () => {
 });
 
 describe('compact links', () => {
-  it('sends a score the compact text cannot hold as s2', async () => {
+  it('sends a score the compact text cannot hold as MusicXML in the same link format', async () => {
     const xml = score(`<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><notations><technical><fingering>1</fingering></technical></notations></note>`);
     const payload = await encodeScore(xml);
-    expect(payload.startsWith('s2.')).toBe(true);
-    expect(await decodeScore(`#${payload}`)).toBe(minifyMusicXml(xml));
+    expect(payload.startsWith('s4.')).toBe(true);
+    expect((await decodeScore(`#${payload}`)).xml).toBe(minifyMusicXml(xml));
   });
 
-  it('sends the fixtures as s3 and opens them', async () => {
+  it('sends the fixtures compact and opens them', async () => {
     for (const file of fixtures) {
       const xml = readFileSync(file, 'utf8');
       const payload = await encodeScore(xml);
-      expect(payload).toMatch(/^s3\.[A-Za-z0-9+/]+$/);
-      expect(parseMusicXml(await decodeScore(`#${payload}`))).toEqual(parseMusicXml(xml));
+      expect(payload).toMatch(/^s4\.[A-Za-z0-9+/]+$/);
+      expect(parseMusicXml((await decodeScore(`#${payload}`)).xml)).toEqual(parseMusicXml(xml));
     }
+  });
+});
+
+describe('compact text rules', () => {
+  const keyed = (body: string) =>
+    `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>1</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>${body}</measure><measure number="2">${body}</measure></part></score-partwise>`;
+  const n = (step: string, alter = '', extra = '', staff = 1, voice = 1) =>
+    `<note>${extra}<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>4</octave></pitch><duration>1</duration><voice>${voice}</voice><type>quarter</type><staff>${staff}</staff></note>`;
+
+  it('writes an accidental only where the key and the measure do not give it', () => {
+    const xml = keyed(n('F', '1') + n('F') + n('F') + n('F', '1'));
+    const compact = toCompact(xml);
+    const measures = compact.split('\n').filter((l) => /^\d*:/.test(l));
+    expect(measures[1]).toMatch(/^:[a-oA-G][^ ]* h= h h#$/);
+    expect(parseMusicXml(fromCompact(compact))).toEqual(parseMusicXml(xml));
+  });
+
+  it('lets a chord take the ties of its first note', () => {
+    const tie = (type: string) => `<tie type="${type}"/>`;
+    const chord = (type: string) =>
+      n('C', '', '').replace('<duration>1</duration>', `<duration>1</duration>${tie(type)}`) +
+      n('E', '', '<chord/>').replace('<duration>1</duration>', `<duration>1</duration>${tie(type)}`);
+    const xml = keyed(chord('start') + chord('stop') + n('G') + n('A'));
+    const compact = toCompact(xml);
+    expect(compact).not.toMatch(/\^[a-o][^ ]*,k/);
+    expect(parseMusicXml(fromCompact(compact))).toEqual(parseMusicXml(xml));
+  });
+
+  it('keeps each layer of a measure on the voice and staff it had before', () => {
+    const body = n('C') + n('D') + n('E') + n('F', '1') + '<backup><duration>4</duration></backup>' + [0, 1, 2, 3].map(() => n('C', '', '', 2, 2)).join('');
+    const compact = toCompact(keyed(body));
+    const second = compact.split('\n').filter((l) => /^\d*:/.test(l))[1]!;
+    expect(second).toContain(' - ');
+    expect(second).not.toMatch(/,[vs]\d/);
+    expect(parseMusicXml(fromCompact(compact))).toEqual(parseMusicXml(keyed(body)));
   });
 });

@@ -463,4 +463,15 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .split-send:disabled { opacity: 0.45; }
 .library-save-current { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; border-color: var(--go); border-width: 2px; }
 .library-save-current .icon, .menu-save-current .icon { color: var(--go); flex: none; }
+.split-auto { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.split-group { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.split-group.sent { border-color: var(--go); }
+.split-group-text { margin: 0 0 8px; font-size: 1.05rem; }
+.split-group.sent strong { color: var(--go); }
+.split-group-buttons { display: flex; gap: 8px; }
+.split-group-buttons .button { flex: 1; min-height: 52px; justify-content: center; font-size: 1.05rem; }
+.split-group-send { background: var(--go); border-color: var(--go); color: #fff; font-weight: 700; }
+.split-group-buttons .button:disabled { opacity: 0.45; }
+.split-choose { width: 100%; min-height: 48px; margin-top: 4px; justify-content: center; font-size: 1rem; }
+.split-manual[hidden] { display: none; }
 .split-file { width: 100%; min-height: 52px; margin-top: 10px; justify-content: center; font-size: 1rem; white-space: normal; }
