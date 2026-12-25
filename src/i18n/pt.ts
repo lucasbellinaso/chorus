@@ -146,6 +146,7 @@ export const pt: Messages = {
   'library.saved': 'Música salva neste aparelho, em Minhas músicas.',
   'prefs.reset': 'Restaurar padrões',
   'prefs.resetDone': 'Pronto. O app não lembra mais a sua voz e os ajustes para músicas novas.',
+  'chords.part': 'Cifras',
   'instruments.title': 'Instrumentos',
   'instruments.hint': 'A escolha fica salva com esta música neste aparelho.',
   'instruments.play': 'Tocar',

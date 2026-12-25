@@ -1,6 +1,7 @@
 // Canonical score model. Plain, JSON-serializable data that does not depend
 // on any renderer or audio library. Importers produce it; the playback
 // timeline, audio and notation read it.
+import type { ChordSymbol } from './chords';
 import type { Rational } from './rational';
 
 export type VoiceRole = 'S' | 'A' | 'T' | 'B' | 'other';
@@ -20,6 +21,8 @@ export interface Score {
   tempoMap: TempoChange[];
   /** Things the importer skipped or simplified, for display and debugging. */
   warnings: ImportWarning[];
+  /** Chord symbols (C7, Am…) in score order, from the first part that has them. */
+  chords?: Array<{ at: Rational; measureIndex: number; symbol: ChordSymbol }>;
 }
 
 export interface Part {
@@ -33,6 +36,8 @@ export interface Part {
   kind?: PartKind;
   /** For instruments: which sound plays them. */
   family?: InstrumentFamily;
+  /** Made by Chorus, not in the file: 'chords' plays the chord symbols. */
+  generated?: 'chords';
 }
 
 export interface TimeSignature {

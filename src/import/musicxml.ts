@@ -4,8 +4,9 @@
 // tempo from <sound tempo>, transposing parts, simple repeats and voltas.
 // Grace and cue notes are skipped; D.C./D.S./coda jumps are reported, not
 // followed. Uses the browser's DOMParser (jsdom in tests).
-import { ZERO, add, compare, max, rat, type Rational } from '../model/rational';
+import { ZERO, add, compare, max, rat, sub, type Rational } from '../model/rational';
 import { classifyParts } from '../model/parts';
+import { CHORD_PART_ID, chordNotes, type ChordSymbol } from '../model/chords';
 import { applyDynamics, levelGain, percentGain, type DynamicMark, type NoteDynamics } from './dynamics';
 import type {
   Ending,
@@ -128,6 +129,7 @@ interface PartMeasure {
   marks: PendingMark[];
   events: PendingEvent[];
   hasNotes: boolean;
+  chords: Array<{ offset: Rational; symbol: ChordSymbol }>;
 }
 
 class WarningSet {
@@ -163,6 +165,7 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
       marks: [],
       events: [],
       hasNotes: false,
+      chords: [],
     };
     // Positions inside the measure are counted in divisions of a quarter note,
     // then converted to whole notes with toWhole().
@@ -236,6 +239,11 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
           addTempo(el, cursor);
           const percent = Number.parseFloat(el.getAttribute('dynamics') ?? '');
           if (Number.isFinite(percent) && percent >= 0) pm.marks.push({ offset: toWhole(cursor), kind: 'level', gain: percentGain(percent) });
+          break;
+        }
+        case 'harmony': {
+          const symbol = readHarmony(el);
+          if (symbol) pm.chords.push({ offset: toWhole(Math.max(0, cursor + num(el, 'offset', 0))), symbol });
           break;
         }
         case 'backup':
@@ -378,6 +386,55 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
   return measures;
 }
 
+/** A chord symbol: <harmony> with its root, kind, bass and degrees. */
+function readHarmony(el: Element): ChordSymbol | undefined {
+  const root = child(el, 'root');
+  const step = text(root, 'root-step').toUpperCase();
+  const kind = text(el, 'kind') || 'major';
+  if (!(step in STEP_SEMITONES) && kind !== 'none') return undefined;
+  const symbol: ChordSymbol = { root: { step: step || 'C', alter: num(root, 'root-alter', 0) }, kind, degrees: [] };
+  const bass = child(el, 'bass');
+  const bassStep = text(bass, 'bass-step').toUpperCase();
+  if (bassStep in STEP_SEMITONES) symbol.bass = { step: bassStep, alter: num(bass, 'bass-alter', 0) };
+  for (const degree of children(el, 'degree')) {
+    const value = Number.parseInt(text(degree, 'degree-value'), 10);
+    const type = text(degree, 'degree-type');
+    if (Number.isInteger(value) && (type === 'add' || type === 'alter' || type === 'subtract')) symbol.degrees.push({ value, alter: num(degree, 'degree-alter', 0), type });
+  }
+  return symbol;
+}
+
+/**
+ * A score with chord symbols and no piano or organ gets a part that plays
+ * them in a strings sound: each chord from its symbol until the next one or
+ * the end of its measure.
+ */
+function addChordPart(parts: Part[], events: ScoreEvent[], measures: Measure[], chords: NonNullable<Score['chords']>): void {
+  if (chords.length === 0 || parts.some((p) => p.family === 'piano' || p.family === 'organ')) return;
+  parts.push({ id: CHORD_PART_ID, name: 'Cifras', abbreviation: '', voiceRole: 'other', kind: 'instrument', family: 'strings', generated: 'chords' });
+  chords.forEach((chord, i) => {
+    const measure = measures[chord.measureIndex]!;
+    const measureEnd = add(measure.start, measure.duration);
+    const next = chords[i + 1];
+    const end = next && compare(next.at, measureEnd) < 0 ? next.at : measureEnd;
+    const duration = sub(end, chord.at);
+    const notes = chordNotes(chord.symbol);
+    if (notes.length === 0 || compare(duration, ZERO) <= 0) return;
+    events.push({
+      id: `${CHORD_PART_ID}-m${chord.measureIndex}-v1-e${i + 1}`,
+      partId: CHORD_PART_ID,
+      staff: 1,
+      voice: '1',
+      measureIndex: chord.measureIndex,
+      start: chord.at,
+      duration,
+      kind: 'chord',
+      pitches: notes.map((midi) => ({ step: 'C', alter: 0, octave: Math.floor(midi / 12) - 1, midi, tieStart: false, tieStop: false })),
+      lyrics: [],
+    });
+  });
+}
+
 /** Parses MusicXML text into the canonical score. Throws ImportError. */
 export function parseMusicXml(xml: string): Score {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -414,6 +471,8 @@ export function parseMusicXml(xml: string): Score {
 
   const measures: Measure[] = [];
   const events: ScoreEvent[] = [];
+  const chords: NonNullable<Score['chords']> = [];
+  const chordSource = parsed.findIndex((p) => p.some((m) => m.chords.length > 0));
   const tempoMap: TempoChange[] = [];
   const marks: DynamicMark[] = [];
   const noteDynamics = new Map<string, NoteDynamics>();
@@ -460,6 +519,7 @@ export function parseMusicXml(xml: string): Score {
       }
       for (const tempo of m.tempos) tempoMap.push({ at: add(start, tempo.offset), bpm: tempo.bpm });
     });
+    for (const chord of parsed[chordSource]?.[i]?.chords ?? []) chords.push({ at: add(start, chord.offset), measureIndex: i, symbol: chord.symbol });
     start = add(start, duration);
   }
 
@@ -484,6 +544,9 @@ export function parseMusicXml(xml: string): Score {
 
   applyDynamics(events, marks, noteDynamics);
   classifyParts(parts, events);
+  chords.sort((a, b) => compare(a.at, b.at));
+  addChordPart(parts, events, measures, chords);
+  events.sort((a, b) => compare(a.start, b.start) || parts.findIndex((p) => p.id === a.partId) - parts.findIndex((p) => p.id === b.partId));
   return {
     title: text(work, 'work-title') || text(root, 'movement-title'),
     composer: text(composer),
@@ -493,6 +556,7 @@ export function parseMusicXml(xml: string): Score {
     events,
     tempoMap: tempos,
     warnings: warnings.list(),
+    ...(chords.length ? { chords } : {}),
   };
 }
 

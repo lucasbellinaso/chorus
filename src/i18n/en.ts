@@ -146,6 +146,7 @@ export const en = {
   'library.saved': 'Song saved on this device, in My songs.',
   'prefs.reset': 'Restore defaults',
   'prefs.resetDone': 'Done. The app no longer remembers your voice and settings for new songs.',
+  'chords.part': 'Chord symbols',
   'instruments.title': 'Instruments',
   'instruments.hint': 'Each one is saved with this song on this device.',
   'instruments.play': 'Play',
