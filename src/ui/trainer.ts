@@ -19,10 +19,10 @@ import {
   stepMeasure,
   type PlaybackTimeline,
 } from '../timeline/timeline';
-import { deviceLibrary, type SavedSong } from '../library/library';
+import { deviceLibrary, songId, type SavedSong } from '../library/library';
 import { clearPreferences, loadPreferences, matchVoice, savePreferences } from './preferences';
 import { buildShareFile, isShareFile, scoreFromShareFile, shareFileName } from '../share/share-file';
-import { MAX_LINK_END, linkEnd, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
+import { MAX_LINK_END, linkEnd, buildScoreLink, decodeScore, encodeScore, joinParts, keepParts, hasScoreInFragment, pieceIdFor, shareMessage as buildShareMessage, type DecodedLink, type PieceInfo } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
 import { type InstallPromptEvent, installSnoozed, isInstalled, snoozeInstall } from './install';
@@ -57,6 +57,7 @@ interface State {
   transpose: number; // semitones, -12 to 12
   fromLink: boolean; // the score came from the address fragment
   songId?: string; // its entry in Minhas músicas, when saved
+  piece?: PieceInfo; // a score from links with only some of its parts
   isDemo: boolean;
   starting: boolean;
   seeking: boolean;
@@ -335,11 +336,18 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const splitClose = el('button', { type: 'button', class: 'icon-button' });
   splitHead.append(splitTitle, splitClose);
   const splitText = el('p');
+  // "Enviar em 2 partes": groups of parts that each fit, made by Chorus.
+  const splitAuto = el('div', { class: 'split-auto' });
+  const splitStatus = el('p', { class: 'split-size', 'aria-live': 'polite' });
+  // "Escolher partes": the conductor ticks the parts of one link.
+  const splitChoose = el('button', { type: 'button', class: 'button split-choose', 'aria-expanded': 'false' });
+  const splitManual = el('div', { class: 'split-manual', hidden: '' });
   const splitList = el('div', { class: 'split-list' });
   const splitSize = el('p', { class: 'split-size', 'aria-live': 'polite' });
   const splitSend = el('button', { type: 'button', class: 'button primary split-send' });
+  splitManual.append(splitList, splitSize, splitSend);
   const splitFile = el('button', { type: 'button', class: 'button split-file' });
-  splitSheet.append(splitHead, splitText, splitList, splitSize, splitSend, splitFile);
+  splitSheet.append(splitHead, splitText, splitAuto, splitStatus, splitChoose, splitManual, splitFile);
   root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
@@ -1379,11 +1387,24 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   /** Link for the score, or for some of its parts; the title slug names them. */
-  async function linkFor(partIds?: string[], partsLabel = ''): Promise<string> {
+  async function linkFor(partIds?: string[], partsLabel = '', slugLabel = partsLabel): Promise<string> {
     const base = `${location.origin}${location.pathname}`;
     const xml = partIds ? keepParts(state.xml ?? '', partIds) : (state.xml ?? '');
-    const title = [state.score?.title ?? '', partsLabel].filter(Boolean).join(' ');
-    return buildScoreLink(base, await encodeScore(xml), title);
+    const title = [state.score?.title ?? '', slugLabel].filter(Boolean).join(' ');
+    return buildScoreLink(base, await encodeScore(xml, pieceFor(partIds)), title);
+  }
+
+  /**
+   * For a link with some of the parts, or from a score that came that way:
+   * the piece and the places of the parts in it, so links can be joined.
+   */
+  function pieceFor(partIds?: string[]): PieceInfo | undefined {
+    const parts = state.score?.parts ?? [];
+    const ids = partIds ?? parts.map((p) => p.id);
+    const here = ids.map((id) => parts.findIndex((p) => p.id === id)).filter((i) => i >= 0);
+    if (state.piece) return { ...state.piece, parts: here.map((i) => state.piece!.parts[i] ?? i) };
+    if (!partIds || here.length === parts.length) return undefined;
+    return { id: pieceIdFor(state.xml ?? ''), total: parts.length, parts: here };
   }
 
   /** A part's name as the singers see it ("Contralto" for Alto). */
@@ -1420,10 +1441,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function openSplit(): void {
     const parts = state.score?.parts ?? [];
     splitTitle.textContent = t('split.title');
-    splitText.textContent = t('split.text');
+    splitText.textContent = t('split.working');
     setIcon(splitClose, 'close', t('settings.close'));
     splitSend.textContent = t('split.send');
     splitFile.textContent = t('shareFile.split');
+    splitChoose.textContent = t('split.choose');
+    splitChoose.setAttribute('aria-expanded', 'false');
+    splitManual.hidden = true;
+    splitAuto.replaceChildren();
+    splitStatus.textContent = '';
+    void showAutoSplit();
     // Start from the chosen voices, or every voice; instruments unticked.
     const voices = parts.filter((p) => p.kind !== 'instrument').map((p) => p.id);
     const start = new Set(state.voices.length ? state.voices : voices);
@@ -1474,6 +1501,73 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!splitLink) return;
     void deliver(splitLink, splitLabel);
   });
+  splitChoose.addEventListener('click', () => {
+    splitManual.hidden = !splitManual.hidden;
+    splitChoose.setAttribute('aria-expanded', String(!splitManual.hidden));
+    if (!splitManual.hidden) splitText.textContent = t('split.text');
+  });
+
+  /**
+   * Splits the parts into as few links as fit: the voices first, together
+   * while they fit, then the instruments, each group in the score's order.
+   * A link of a group names the piece, so the singer's phone joins them.
+   */
+  let autoRun = 0;
+  async function showAutoSplit(): Promise<void> {
+    const run = ++autoRun;
+    const parts = state.score?.parts ?? [];
+    const order = [...parts.filter((p) => p.kind !== 'instrument'), ...parts.filter((p) => p.kind === 'instrument')];
+    const inScoreOrder = (ids: string[]) => parts.map((p) => p.id).filter((id) => ids.includes(id));
+    const fits = async (ids: string[], label: string) => {
+      const link = await linkFor(inScoreOrder(ids), label, t('split.part', { n: 9, count: 9 }));
+      return linkEnd(messageFor(link, label), link) <= MAX_LINK_END;
+    };
+    const groups: string[][] = [];
+    let current: string[] = [];
+    for (const part of order) {
+      const trial = [...current, part.id];
+      if (current.length && !(await fits(trial, `${t('split.part', { n: 9, count: 9 })}: ${joinNames(trial.map(partLabel))}`))) {
+        groups.push(current);
+        current = [part.id];
+      } else current = trial;
+      if (run !== autoRun) return;
+    }
+    if (current.length) groups.push(current);
+    const count = groups.length;
+    splitText.textContent = t('split.autoText', { count });
+    const rows = [];
+    for (const [i, group] of groups.entries()) {
+      const ids = inScoreOrder(group);
+      const names = joinNames(ids.map(partLabel));
+      const heading = t('split.part', { n: i + 1, count });
+      const label = `${heading}: ${names}`;
+      const link = await linkFor(ids, label, heading);
+      if (run !== autoRun) return;
+      const ok = linkEnd(messageFor(link, label), link) <= MAX_LINK_END;
+      const row = el('div', { class: 'split-group' });
+      const text = el('p', { class: 'split-group-text' });
+      text.append(el('strong', {}, heading), document.createTextNode(` ${names}`));
+      const send = el('button', { type: 'button', class: 'button primary split-group-send' }, t('split.sendPart'));
+      const copy = el('button', { type: 'button', class: 'button split-group-copy' }, t('split.copy'));
+      const done = () => {
+        row.classList.add('sent');
+        text.firstChild!.textContent = `✓ ${heading}`;
+      };
+      send.addEventListener('click', () => void deliver(link, label).then(done));
+      copy.addEventListener('click', () => {
+        void navigator.clipboard.writeText(messageFor(link, label)).then(() => {
+          splitStatus.textContent = t('share.copied');
+          done();
+        }, () => (splitStatus.textContent = t('share.manual')));
+      });
+      send.disabled = copy.disabled = !ok;
+      const buttons = el('div', { class: 'split-group-buttons' });
+      buttons.append(copy, send);
+      row.append(text, ...(ok ? [buttons] : [el('p', { class: 'split-size too-long' }, t('split.partTooLong'))]));
+      rows.push(row);
+    }
+    splitAuto.replaceChildren(...rows);
+  }
   splitFile.addEventListener('click', () => void saveShareFile());
   splitClose.addEventListener('click', () => {
     splitSheet.hidden = true;
@@ -1488,7 +1582,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   async function deliver(link: string, partsLabel = ''): Promise<void> {
     const message = messageFor(link, partsLabel);
     const report = (text: string) => {
-      if (!splitSheet.hidden) splitSize.textContent = text;
+      if (!splitSheet.hidden) (splitManual.hidden ? splitStatus : splitSize).textContent = text;
       else {
         sharePanel.hidden = false;
         shareMessage.textContent = text;
@@ -1525,7 +1619,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   // ---- Loading ------------------------------------------------------------
-  async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean; song?: SavedSong }): Promise<void> {
+  async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean; song?: SavedSong; piece?: PieceInfo }): Promise<void> {
     try {
       const { score, xml } = await openScore(bytes, name);
       state.player?.stop();
@@ -1537,6 +1631,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.scorePath = info.scorePath;
       state.fromLink = info.fromLink ?? false;
       state.songId = undefined;
+      state.piece = info.piece ?? info.song?.piece;
       state.xml = xml;
       state.originalXml = xml;
       state.transpose = 0;
@@ -1774,7 +1869,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
    */
   async function rememberSong(score: Score, xml: string, opened?: SavedSong): Promise<void> {
     try {
-      const song = await library.remember({ title: score.title, composer: score.composer, xml });
+      const song = await library.remember({ title: score.title, composer: score.composer, xml, ...(state.piece ? { piece: state.piece } : {}) });
       state.songId = song.id;
       void renderMenuSongs();
       // A song new to the list, from a link or a file: ask once whether to keep it.
@@ -1927,13 +2022,42 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   async function loadFragment(hash: string): Promise<void> {
     renderStatic();
     try {
-      const xml = await decodeScore(hash);
-      await loadBytes(new TextEncoder().encode(xml), 'link.musicxml', { isDemo: false, fromLink: true });
+      const link = await decodeScore(hash);
+      const { joined, added, title } = await joinWithKept(link);
+      await loadBytes(new TextEncoder().encode(joined.xml), 'link.musicxml', { isDemo: false, fromLink: true, ...(joined.piece ? { piece: joined.piece } : {}) });
+      // "Piano adicionado a Baba Yetu"; "Esta música tem mais partes em outro link".
+      const notes: string[] = [];
+      if (added.length) notes.push(t('link.partsAdded', { parts: joinNames(added), title }));
+      if (joined.piece && joined.piece.parts.length < joined.piece.total) notes.push(t('link.moreParts'));
+      if (notes.length) status.textContent = notes.join(' ');
     } catch (error) {
       console.error(error);
-      const cut = error instanceof ImportError && error.code === 'link-cut';
-      status.textContent = `${t('error.title')} ${t(cut ? 'error.link-cut' : 'error.link')}`;
+      const code = error instanceof ImportError ? error.code : '';
+      const key = code === 'link-cut' ? 'error.link-cut' : code === 'link-old' ? 'error.link-old' : 'error.link';
+      status.textContent = `${t('error.title')} ${t(key)}`;
       renderStatic();
+    }
+  }
+
+  /**
+   * A link with some of a piece's parts joins the same piece already on this
+   * device (opened before from another of its links): every part once, in
+   * the piece's order. A different piece or version opens on its own.
+   */
+  async function joinWithKept(link: DecodedLink): Promise<{ joined: DecodedLink; added: string[]; title: string }> {
+    if (!link.piece) return { joined: link, added: [], title: '' };
+    try {
+      const score = parseMusicXml(link.xml);
+      const kept = await library.get(songId(score.title, score.composer, link.xml));
+      if (!kept?.piece || kept.piece.id !== link.piece.id) return { joined: link, added: [], title: score.title };
+      const joined = joinParts({ xml: kept.xml, piece: kept.piece }, { xml: link.xml, piece: link.piece });
+      const added = link.piece.parts
+        .map((place, k) => (kept.piece!.parts.includes(place) ? '' : (score.parts[k]?.name ?? '')))
+        .filter(Boolean);
+      return { joined, added, title: score.title };
+    } catch (error) {
+      console.warn('join links', error);
+      return { joined: link, added: [], title: '' };
     }
   }
 

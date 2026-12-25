@@ -23,6 +23,8 @@ export interface SavedSong {
   saved: boolean;
   /** Per instrument: volume, whether it plays and whether it is drawn. */
   instruments?: Record<string, { gain?: number; play?: boolean; show?: boolean }>;
+  /** For a score from links with only some parts: the piece and the parts here. */
+  piece?: { id: string; total: number; parts: number[] };
 }
 
 /** Where songs are kept: IndexedDB in the app, a Map in tests. */
@@ -93,7 +95,7 @@ export class Library {
    * version of a known piece keeps the singer's voices; its own
    * transposition starts at 0.
    */
-  async remember(entry: { title: string; composer: string; xml: string }, now = Date.now()): Promise<SavedSong> {
+  async remember(entry: { title: string; composer: string; xml: string; piece?: SavedSong['piece'] }, now = Date.now()): Promise<SavedSong> {
     const id = songId(entry.title, entry.composer, entry.xml);
     const old = await this.store.get(id);
     const sameScore = old?.xml === entry.xml;
@@ -108,6 +110,7 @@ export class Library {
       transpose: sameScore ? (old?.transpose ?? 0) : 0,
       lastUsed: now,
       saved: old?.saved ?? false,
+      ...(entry.piece ? { piece: entry.piece } : {}),
     };
     await this.store.put(song);
     await this.trim();

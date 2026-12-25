@@ -1,24 +1,33 @@
-// Score links: the MusicXML travels inside the link, after "#", compressed
-// with deflate and written in base64 (+ and /, no padding). Browsers never send the part after
-// "#" to the server, so the score goes straight from the sender's phone to
-// the singer's without being stored or published by Chorus.
+// Score links: the score travels inside the link, after "#". Chorus turns
+// the MusicXML into its compact text (compact.ts), packs it with LZMA
+// (lzma.ts) and writes it in base64 (+ and /, no padding). Browsers never send
+// the part after "#" to the server, so the score goes straight from the
+// sender's phone to the singer's without being stored or published by Chorus.
 import { ImportError } from '../import';
 import { CompactUnsupported, fromCompact, toCompact } from './compact';
+import { packText, unpackText } from './lzma';
 
 /**
- * Current link format: "s2." then standard base64 (A–Z a–z 0–9 + /) without
- * "=". The first format, "s1.", used base64url, whose "_" WhatsApp on the
- * iPhone reads as italics inside the link and cuts the link there; s2 has no
- * "_", "*" or "~". Links in either format still open.
+ * Link format: "s4." then standard base64 (A–Z a–z 0–9 + /) without "=", so
+ * no character that WhatsApp formats ("_" turned the rest of an iPhone link
+ * into italics). Inside: the compact text, or, for a score with something
+ * the compact text does not hold, the MusicXML itself; either may start with
+ * a line naming the piece and the parts a split link carries.
  */
-export const LINK_PREFIX = 's2.';
-const OLD_LINK_PREFIX = 's1.';
-/**
- * Compact format: "s3." then base64 of the compact score text (compact.ts),
- * about four to six times shorter than s2. Scores with something the compact
- * text does not hold are sent as s2.
- */
-export const COMPACT_PREFIX = 's3.';
+export const LINK_PREFIX = 's4.';
+/** Links from earlier versions of Chorus ("s1." to "s3."), no longer read. */
+const OLD_LINK = /^s[1-3]\./;
+
+/** Which piece a link with only some parts belongs to, and which parts. */
+export interface PieceInfo {
+  /** Short hash of the whole score: links of one piece share it. */
+  id: string;
+  /** Parts in the whole score. */
+  total: number;
+  /** Positions (from 0) in the whole score of the parts in this link. */
+  parts: number[];
+}
+
 /**
  * How far into a message the link may end. WhatsApp on Android makes a link
  * clickable only up to about 4 000 characters from the start of the message
@@ -81,46 +90,6 @@ export function minifyMusicXml(xml: string): string {
 }
 
 /** Bytes read before a stream failed, kept on the error. */
-class PartialStreamError extends Error {
-  constructor(readonly partial: number) {
-    super('stream failed');
-  }
-}
-
-async function pump(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    let step: ReadableStreamReadResult<Uint8Array>;
-    try {
-      step = await reader.read();
-    } catch {
-      throw new PartialStreamError(length);
-    }
-    const { done, value } = step;
-    if (done) break;
-    chunks.push(value);
-    length += value.length;
-  }
-  const out = new Uint8Array(length);
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.length;
-  }
-  return out;
-}
-
-function streamOf(bytes: Uint8Array): ReadableStream<BufferSource> {
-  return new ReadableStream<BufferSource>({
-    start(controller) {
-      controller.enqueue(bytes as Uint8Array<ArrayBuffer>);
-      controller.close();
-    },
-  });
-}
-
 /** Standard base64 without "=" padding: no character WhatsApp formats. */
 export function toLinkBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -130,19 +99,7 @@ export function toLinkBase64(bytes: Uint8Array): string {
 
 export function fromLinkBase64(text: string): Uint8Array {
   if (!/^[A-Za-z0-9+/]*$/.test(text)) throw new ImportError('not-xml', 'bad link characters');
-  return fromBase64Url(text.replace(/\+/g, '-').replace(/\//g, '_'));
-}
-
-export function toBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-export function fromBase64Url(text: string): Uint8Array {
-  if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new ImportError('not-xml', 'bad link characters');
-  const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4);
-  const binary = atob(padded);
+  const binary = atob(text + '='.repeat((4 - (text.length % 4)) % 4));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
@@ -164,22 +121,27 @@ export function keepParts(xml: string, partIds: readonly string[]): string {
   return new XMLSerializer().serializeToString(doc);
 }
 
-/** Compresses MusicXML into the text that goes after "#". */
-export async function encodeScore(xml: string): Promise<string> {
-  const minified = minifyMusicXml(xml);
-  const compact = compactOrNull(minified);
-  const text = compact ?? minified;
-  return (compact ? COMPACT_PREFIX : LINK_PREFIX) + (await deflateBase64(text));
+/** The id links of one piece share: a hash of the whole score as sent. */
+export function pieceIdFor(xml: string): string {
+  const text = minifyMusicXml(xml);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
 }
 
-/** The s2 link of a score, without trying the compact format. */
-export async function encodeScoreS2(xml: string): Promise<string> {
-  return LINK_PREFIX + (await deflateBase64(minifyMusicXml(xml)));
-}
-
-async function deflateBase64(text: string): Promise<string> {
-  const compressed = await pump(streamOf(new TextEncoder().encode(text)).pipeThrough(new CompressionStream('deflate-raw')));
-  return toLinkBase64(compressed);
+/**
+ * Packs MusicXML into the text that goes after "#". A link with only some
+ * parts also names its piece and their places in it, and its part ids become
+ * P1, P2... by those places, so that links of one piece can be joined.
+ */
+export async function encodeScore(xml: string, piece?: PieceInfo): Promise<string> {
+  const minified = minifyMusicXml(piece ? placeIds(xml, piece.parts) : xml);
+  const body = compactOrNull(minified) ?? minified;
+  const head = piece ? `!${piece.id}|${piece.total}|${ranges(piece.parts)}\n` : '';
+  return LINK_PREFIX + toLinkBase64(await packText(head + body));
 }
 
 /** The compact text, when it holds the whole score and reads back the same. */
@@ -193,37 +155,130 @@ function compactOrNull(minified: string): string | null {
   }
 }
 
-/** Reads the MusicXML back from the text after "#". */
-export async function decodeScore(fragment: string): Promise<string> {
+export interface DecodedLink {
+  xml: string;
+  piece?: PieceInfo;
+}
+
+/** Reads the score back from the text after "#". */
+export async function decodeScore(fragment: string): Promise<DecodedLink> {
   const payload = fragment.startsWith('#') ? fragment.slice(1) : fragment;
-  const compact = payload.startsWith(COMPACT_PREFIX);
-  const current = compact || payload.startsWith(LINK_PREFIX);
-  if (!current && !payload.startsWith(OLD_LINK_PREFIX)) throw new ImportError('not-xml', 'not a score link');
-  const body = cleanLinkBody(payload.slice(LINK_PREFIX.length), current);
+  if (OLD_LINK.test(payload)) throw new ImportError('link-old', 'link from an earlier version');
+  if (!payload.startsWith(LINK_PREFIX)) throw new ImportError('not-xml', 'not a score link');
+  const body = cleanLinkBody(payload.slice(LINK_PREFIX.length));
   // Base64 never leaves a single character over: the link was cut.
   if (body.length % 4 === 1) throw new ImportError('link-cut', `cut at ${payload.length} characters`);
   let bytes: Uint8Array;
   try {
-    bytes = current ? fromLinkBase64(body) : fromBase64Url(body);
+    bytes = fromLinkBase64(body);
   } catch {
     throw new ImportError('zip-invalid', 'damaged score link');
   }
+  let text: string;
   try {
-    const inflated = await pump(streamOf(bytes).pipeThrough(new DecompressionStream('deflate-raw')));
-    const text = new TextDecoder().decode(inflated);
-    return compact ? fromCompact(text) : text;
-  } catch (error) {
-    // Much of the score came out before the data ran short: cut, not garbled.
-    if (error instanceof PartialStreamError && error.partial > 0) throw new ImportError('link-cut', `cut at ${payload.length} characters`);
+    text = await unpackText(bytes);
+  } catch {
+    // Almost always the end of a long link left behind by the messaging app.
+    throw new ImportError('link-cut', `cut at ${payload.length} characters`);
+  }
+  let piece: PieceInfo | undefined;
+  if (text.startsWith('!')) {
+    const end = text.indexOf('\n');
+    const [id, total, parts] = text.slice(1, end).split('|');
+    piece = { id: id ?? '', total: Number(total), parts: fromRanges(parts ?? '') };
+    text = text.slice(end + 1);
+  }
+  try {
+    return { xml: text.startsWith('<') ? text : fromCompact(text), ...(piece ? { piece } : {}) };
+  } catch {
     throw new ImportError('zip-invalid', 'damaged score link');
   }
+}
+
+/** "0-4,6" for parts 0 to 4 and 6. */
+function ranges(parts: number[]): string {
+  const out: string[] = [];
+  const sorted = [...parts].sort((a, b) => a - b);
+  for (let i = 0; i < sorted.length; i++) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
+    out.push(j > i ? `${sorted[i]}-${sorted[j]}` : String(sorted[i]));
+    i = j;
+  }
+  return out.join(',');
+}
+
+function fromRanges(text: string): number[] {
+  const out: number[] = [];
+  for (const piece of text.split(',').filter(Boolean)) {
+    const [a, b] = piece.split('-').map(Number);
+    for (let n = a!; n <= (b ?? a!); n++) out.push(n);
+  }
+  return out;
+}
+
+/** Part ids by place in the whole score: P1, P2... */
+function placeIds(xml: string, places: number[]): string {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length > 0) throw new ImportError('not-xml');
+  const renamed = new Map<string, string>();
+  Array.from(doc.getElementsByTagName('score-part')).forEach((el, k) => {
+    const id = `P${(places[k] ?? k) + 1}`;
+    renamed.set(el.getAttribute('id') ?? '', id);
+    el.setAttribute('id', id);
+    // Instruments inside the part are named after it: "P1-I1".
+    for (const inner of Array.from(el.querySelectorAll('[id]'))) inner.setAttribute('id', `${id}-I${inner.getAttribute('id')?.split('-I')[1] ?? '1'}`);
+  });
+  for (const el of Array.from(doc.getElementsByTagName('part'))) el.setAttribute('id', renamed.get(el.getAttribute('id') ?? '') ?? el.getAttribute('id') ?? '');
+  for (const el of Array.from(doc.querySelectorAll('instrument[id]'))) {
+    const [part, rest] = (el.getAttribute('id') ?? '').split('-I');
+    if (renamed.has(part ?? '')) el.setAttribute('id', `${renamed.get(part ?? '')}-I${rest ?? '1'}`);
+  }
+  return new XMLSerializer().serializeToString(doc);
+}
+
+/**
+ * Joins two links of the same piece: every part once, in the whole score's
+ * order. The first score's parts win when both carry one.
+ */
+export function joinParts(first: DecodedLink & { piece: PieceInfo }, second: DecodedLink & { piece: PieceInfo }): DecodedLink & { piece: PieceInfo } {
+  const doc = new DOMParser().parseFromString(first.xml, 'application/xml');
+  const other = new DOMParser().parseFromString(second.xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length > 0 || other.getElementsByTagName('parsererror').length > 0) throw new ImportError('not-xml');
+  const byPlace = new Map<number, { head: Element; body: Element }>();
+  const collect = (d: Document, places: number[], own: boolean) => {
+    const heads = Array.from(d.getElementsByTagName('score-part'));
+    const bodies = new Map(Array.from(d.getElementsByTagName('part')).map((p) => [p.getAttribute('id') ?? '', p]));
+    heads.forEach((head, k) => {
+      const place = places[k];
+      const body = bodies.get(head.getAttribute('id') ?? '');
+      if (place === undefined || !body || byPlace.has(place)) return;
+      byPlace.set(place, own ? { head, body } : { head: doc.importNode(head, true) as Element, body: doc.importNode(body, true) as Element });
+    });
+  };
+  collect(doc, first.piece.parts, true);
+  collect(other, second.piece.parts, false);
+  const list = doc.getElementsByTagName('part-list')[0];
+  const root = doc.documentElement;
+  if (!list) throw new ImportError('not-xml');
+  for (const { head, body } of byPlace.values()) {
+    head.parentNode?.removeChild(head);
+    body.parentNode?.removeChild(body);
+  }
+  const places = [...byPlace.keys()].sort((a, b) => a - b);
+  for (const place of places) {
+    const { head, body } = byPlace.get(place)!;
+    list.appendChild(head);
+    root.appendChild(body);
+  }
+  return { xml: new XMLSerializer().serializeToString(doc), piece: { ...first.piece, parts: places } };
 }
 
 /**
  * Undoes what apps may do to a link on its way: escapes (%2B, %2F), "+"
  * turned into spaces, and line breaks or spaces put into a long link.
  */
-function cleanLinkBody(body: string, current: boolean): string {
+function cleanLinkBody(body: string): string {
   let text = body;
   if (text.includes('%')) {
     try {
@@ -233,13 +288,12 @@ function cleanLinkBody(body: string, current: boolean): string {
     }
   }
   text = text.replace(/[\r\n\t]+/g, '');
-  return current ? text.replace(/ /g, '+') : text.replace(/ /g, '');
+  return text.replace(/ /g, '+');
 }
 
-/** True when the address fragment carries a score. */
+/** True when the address fragment carries a score link, old ones included. */
 export function hasScoreInFragment(hash: string): boolean {
-  const payload = hash.replace(/^#/, '');
-  return payload.startsWith(LINK_PREFIX) || payload.startsWith(OLD_LINK_PREFIX) || payload.startsWith(COMPACT_PREFIX);
+  return /^#?s\d\./.test(hash);
 }
 
 /**

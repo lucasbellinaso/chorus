@@ -95,6 +95,12 @@ interface PartContext {
   lastHyphen: Map<string, boolean>;
   lastPitch: number | null; // staff position of the note before (octave * 7 + step)
   autoLyric: boolean; // a sung note has verse 1 unless marked
+  fifths: number | null; // key signature
+  alters: Map<number, string>; // accidentals so far in the measure, by staff position
+  rootTies: string; // tie fields of the chord's first note
+  pos: number; // time since the measure's start
+  layer: number; // how many backups so far in the measure
+  layers: Layer[]; // voice and staff each layer ended with, in the measure before
 }
 let ctx: PartContext;
 
@@ -102,12 +108,28 @@ const STEPS = 'CDEFGAB';
 // Pitches are written as a step up or down from the note before: a letter
 // from a (seven steps down) through h (the same step) to o (seven up), then
 // the alteration. Leaps wider than an octave are written in full (C#4).
-const RELATIVE_ALTERS: Record<string, string> = { '': '', '#': '#', b: '@', x: '$', B: '!' };
+const RELATIVE_ALTERS: Record<string, string> = { '': '', '#': '#', b: '@', x: '$', B: '!', n: '=' };
 const RELATIVE_ALTER_CODES = Object.fromEntries(Object.entries(RELATIVE_ALTERS).map(([k, v]) => [v, k]));
 function pitchToken(step: string, alter: string, octave: string, last: number | null): { token: string; index: number } {
   const index = Number(octave) * 7 + STEPS.indexOf(step);
   if (last !== null && Math.abs(index - last) <= 7) return { token: `${String.fromCharCode(104 + index - last)}${RELATIVE_ALTERS[alter]}`, index };
   return { token: `${step}${alter}${octave}`, index };
+}
+
+/**
+ * An accidental is written only when it differs from what the key signature
+ * and the earlier notes of the measure at the same staff position give; "n"
+ * (absolute) or "=" (relative) marks a natural that the key or the measure
+ * would otherwise sharpen or flatten.
+ */
+function keyAlter(step: string, fifths: number | null): string {
+  if (!fifths) return '';
+  return fifths > 0 ? ('FCGDAEB'.slice(0, fifths).includes(step) ? '#' : '') : 'BEADGCF'.slice(0, -fifths).includes(step) ? 'b' : '';
+}
+const TIE_FIELDS = new Set(['t', 'T', 'k', 'K', 'y', 'Y']);
+interface Layer {
+  voice: string;
+  staff: string;
 }
 
 function gcd(a: number, b: number): number {
@@ -243,7 +265,8 @@ function partBody(el: Element, autoLyric: boolean): string[] {
     if (!Number.isInteger(value) || value < 0) unsupported('duration');
     scale = gcd(scale, value);
   }
-  ctx = { scale: scale || 1, divisions: 1, lastDuration: '', staff: '', voice: '1', lyrics: new Map(), lastHyphen: new Map(), lastPitch: null, autoLyric };
+  ctx = { scale: scale || 1, divisions: 1, lastDuration: '', staff: '', voice: '1', lyrics: new Map(), lastHyphen: new Map(), lastPitch: null, autoLyric,
+    fifths: null, alters: new Map(), rootTies: '', pos: 0, layer: 0, layers: [] };
   let previous = Number.NaN;
   for (const measure of children(el)) {
     if (measure.localName !== 'measure') unsupported(`part/${measure.localName}`);
@@ -253,9 +276,15 @@ function partBody(el: Element, autoLyric: boolean): string[] {
     const numeric = INT.test(number) ? Number(number) : Number.NaN;
     const head = (numeric === previous + 1 ? '' : escapeText(number)) + (implicit ? '*' : '');
     previous = numeric;
-    ctx.staff = '';
-    ctx.voice = '1';
+    // Each layer (the music after each backup) starts with the voice and
+    // staff it ended with in the measure before.
+    ctx.pos = 0;
+    ctx.layer = 0;
+    ctx.alters = new Map();
+    ctx.voice = ctx.layers[0]?.voice ?? '1';
+    ctx.staff = ctx.layers[0]?.staff ?? '';
     lines.push(`${head}:${children(measure).map(measureItem).join(' ')}`);
+    ctx.layers[ctx.layer] = { voice: ctx.voice, staff: ctx.staff };
   }
   // Lyrics after the notes, one line per verse, a syllable per marked note.
   for (const [verse, syllables] of ctx.lyrics) lines.push(`"${escapeText(verse)}:${syllables.join(' ')}`);
@@ -268,10 +297,21 @@ function measureItem(el: Element): string {
   switch (el.localName) {
     case 'note':
       return note(el);
-    case 'backup':
-      return `-${scaled(numberText(el.querySelector(':scope > duration'), 'backup'))}`;
+    case 'backup': {
+      const duration = scaled(numberText(el.querySelector(':scope > duration'), 'backup'));
+      // Back to the measure's start: "-" alone.
+      const token = Number(duration) === ctx.pos ? '-' : `-${duration}`;
+      ctx.pos -= Number(duration);
+      ctx.layers[ctx.layer] = { voice: ctx.voice, staff: ctx.staff };
+      ctx.layer++;
+      ctx.voice = ctx.layers[ctx.layer]?.voice ?? '1';
+      ctx.staff = ctx.layers[ctx.layer]?.staff ?? '';
+      return token;
+    }
     case 'forward': {
-      const fields = [`+${scaled(numberText(el.querySelector(':scope > duration'), 'forward'))}`];
+      const length = scaled(numberText(el.querySelector(':scope > duration'), 'forward'));
+      ctx.pos += Number(length);
+      const fields = [`+${length}`];
       for (const c of children(el)) {
         if (c.localName === 'voice') fields.push(`v${escapeText(text(c))}`);
         else if (c.localName === 'staff') fields.push(`s${numberText(c, 'staff')}`);
@@ -331,7 +371,12 @@ function note(el: Element): string {
           } else unsupported(`pitch/${p.localName}`);
         }
         if (!/^[A-G]$/.test(step) || !/^\d$/.test(octave)) unsupported(`pitch ${step}${octave}`);
-        const relative = pitchToken(step, alter, octave, ctx.lastPitch);
+        // The accidental only when the key and the measure do not give it.
+        const index = Number(octave) * 7 + STEPS.indexOf(step);
+        const implied = ctx.alters.get(index) ?? keyAlter(step, ctx.fifths);
+        const written = alter === implied ? '' : alter || 'n';
+        ctx.alters.set(index, alter);
+        const relative = pitchToken(step, written, octave, ctx.lastPitch);
         pitch = relative.token;
         ctx.lastPitch = relative.index;
         break;
@@ -446,7 +491,13 @@ function note(el: Element): string {
   else if (!duration) written = grace ? '' : '?';
   if (duration) ctx.lastDuration = duration;
   const core = `${isChord ? '^' : ''}${grace}${pitch}${written}`;
-  return [core, ...typeFields, ...tieFields, ...fields].join(',');
+  if (!isChord && !grace && duration) ctx.pos += Number(duration);
+  // A chord's notes take the ties of its first note unless they differ.
+  let tieOut = tieFields;
+  if (!isChord) ctx.rootTies = tieFields.join(',');
+  else if (tieFields.join(',') === ctx.rootTies) tieOut = [];
+  else if (tieFields.length === 0) tieOut = ['0'];
+  return [core, ...typeFields, ...tieOut, ...fields].join(',');
 }
 
 function notations(el: Element): string[] {
@@ -537,7 +588,10 @@ function attributes(el: Element): string {
         only(c, ['number'], 'key');
         let key = `k${c.getAttribute('number') ? `${c.getAttribute('number')}:` : ''}`;
         for (const k of children(c)) {
-          if (k.localName === 'fifths') key += numberText(k, 'fifths');
+          if (k.localName === 'fifths') {
+            key += numberText(k, 'fifths');
+            ctx.fifths = Number(text(k));
+          }
           else if (k.localName === 'mode') key += `m${escapeText(text(k))}`;
           else unsupported(`key/${k.localName}`);
         }
@@ -676,6 +730,12 @@ interface ReadContext {
   lastHyphen: Map<string, boolean>;
   lastPitch: number | null;
   autoLyric: boolean;
+  fifths: number | null;
+  alters: Map<number, string>;
+  rootTies: string[];
+  pos: number;
+  layer: number;
+  layers: Layer[];
 }
 let rctx: ReadContext;
 
@@ -727,7 +787,8 @@ export function fromCompact(compact: string): string {
     const block: string[] = [];
     while (i < lines.length && lines[i] !== '=' && lines[i] !== '="') block.push(lines[i++]!);
     part++;
-    rctx = { divisions: 1, lastDuration: '', staff: '', voice: '1', lyrics: new Map(), lyricAt: new Map(), lastHyphen: new Map(), lastPitch: null, autoLyric };
+    rctx = { divisions: 1, lastDuration: '', staff: '', voice: '1', lyrics: new Map(), lyricAt: new Map(), lastHyphen: new Map(), lastPitch: null, autoLyric,
+      fifths: null, alters: new Map(), rootTies: [], pos: 0, layer: 0, layers: [] };
     for (const line of block) {
       if (!line.startsWith('"')) continue;
       const colon = line.indexOf(':');
@@ -745,11 +806,15 @@ export function fromCompact(compact: string): string {
       const number = label ? unescapeText(label) : String(previous + 1);
       previous = Number(number);
       const items = line.slice(colon + 1);
-      rctx.staff = '';
-      rctx.voice = '1';
+      rctx.pos = 0;
+      rctx.layer = 0;
+      rctx.alters = new Map();
+      rctx.voice = rctx.layers[0]?.voice ?? '1';
+      rctx.staff = rctx.layers[0]?.staff ?? '';
       out.push(`<measure number="${xmlAttr(number)}"${implicit ? ' implicit="yes"' : ''}>`);
       for (const item of items ? items.split(' ') : []) out.push(decodeItem(item));
       out.push('</measure>');
+      rctx.layers[rctx.layer] = { voice: rctx.voice, staff: rctx.staff };
     }
     out.push('</part>');
   }
@@ -759,9 +824,18 @@ export function fromCompact(compact: string): string {
 
 function decodeItem(item: string): string {
   const c = item[0];
-  if (c === '-') return `<backup><duration>${item.slice(1)}</duration></backup>`;
+  if (c === '-') {
+    const duration = item.length > 1 ? item.slice(1) : String(rctx.pos);
+    rctx.pos -= Number(duration);
+    rctx.layers[rctx.layer] = { voice: rctx.voice, staff: rctx.staff };
+    rctx.layer++;
+    rctx.voice = rctx.layers[rctx.layer]?.voice ?? '1';
+    rctx.staff = rctx.layers[rctx.layer]?.staff ?? '';
+    return `<backup><duration>${duration}</duration></backup>`;
+  }
   if (c === '+') {
     const [first, ...fields] = item.split(',');
+    rctx.pos += Number(first!.slice(1));
     let xml = `<forward><duration>${first!.slice(1)}</duration>`;
     for (const f of fields) {
       if (f[0] === 'v') xml += `<voice>${xmlText(unescapeText(f.slice(1)))}</voice>`;
@@ -783,10 +857,15 @@ function decodeSound(text: string): string {
 }
 
 function decodeNote(item: string): string {
-  const [core, ...fields] = item.split(',');
-  const match = /^(\^?)(~\/?)?(?:([A-G])([#bxB]?)(\d)|([a-o])([#@$!]?)|([zZ]))(\??)([\d.]*)$/.exec(core!);
+  const [core, ...given] = item.split(',');
+  const match = /^(\^?)(~\/?)?(?:([A-G])([#bxBn]?)(\d)|([a-o])([#@$!=]?)|([zZ]))(\??)([\d.]*)$/.exec(core!);
   if (!match) throw new Error(`compact: bad note ${core}`);
   const [, chord, grace, absStep, absAlter, absOctave, relStep, relAlter, rest, noDuration, written] = match;
+  // A chord's notes take the ties of its first note unless they say otherwise.
+  let fields = given;
+  if (!chord) rctx.rootTies = fields.filter((f) => TIE_FIELDS.has(f));
+  else if (fields.includes('0')) fields = fields.filter((f) => f !== '0');
+  else if (!fields.some((f) => TIE_FIELDS.has(f))) fields = [...rctx.rootTies, ...fields];
   let step = absStep;
   let alter = absAlter;
   let octave = absOctave;
@@ -796,10 +875,16 @@ function decodeNote(item: string): string {
     octave = String(Math.floor(index / 7));
     alter = RELATIVE_ALTER_CODES[relAlter ?? ''];
   }
-  if (step) rctx.lastPitch = Number(octave) * 7 + STEPS.indexOf(step);
+  if (step) {
+    const index = Number(octave) * 7 + STEPS.indexOf(step);
+    rctx.lastPitch = index;
+    alter = alter === 'n' ? '' : alter || (rctx.alters.get(index) ?? keyAlter(step, rctx.fifths));
+    rctx.alters.set(index, alter ?? '');
+  }
   let duration = noDuration || grace ? '' : written || rctx.lastDuration;
   if (written) rctx.lastDuration = written;
   if (noDuration) duration = '';
+  if (!chord && !grace && duration) rctx.pos += Number(duration);
   const attrs: string[] = [];
   let type: string | null | undefined;
   let cue = false;
@@ -923,6 +1008,7 @@ function decodeAttributes(text: string): string {
     }
     else if (k === 'k') {
       const m = /^(?:(\d+):)?(-?\d+)?(?:m(.*))?$/.exec(v)!;
+      if (m[2] !== undefined) rctx.fifths = Number(m[2]);
       xml += `<key${m[1] ? ` number="${m[1]}"` : ''}>${m[2] !== undefined ? `<fifths>${m[2]}</fifths>` : ''}${m[3] !== undefined ? `<mode>${xmlText(unescapeText(m[3]))}</mode>` : ''}</key>`;
     } else if (k === 't') {
       const m = /^([^/]+)\/(\d+)(?:~([^!]*))?(!?)$/.exec(v)!;
