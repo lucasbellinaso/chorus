@@ -148,6 +148,13 @@ export const en = {
   'split.tooLong': '{used} thousand of {max} thousand characters: over the limit. Untick a part.',
   'library.saveCurrent': 'Save the open song on this device',
   'error.link-cut': 'This score link arrived cut short: the messaging app did not deliver all of it. Ask the conductor for a link with fewer parts.',
+  'shareFile.menu': 'Download a file to send (.html)',
+  'shareFile.split': 'Or download a file with the whole score (.html) and send it as a document',
+  'shareFile.open': 'Open in Chorus',
+  'shareFile.intro': 'A score to rehearse in Chorus. Tap the button to open it.',
+  'shareFile.hint': 'If the button does not open it, open this file in Chorus with "Open score".',
+  'shareFile.saved': 'File saved. Send it as a document in WhatsApp or another app.',
+  'shareFile.notChorus': 'This page is not a Chorus score.',
 } as const;
 
 export type MessageKey = keyof typeof en;

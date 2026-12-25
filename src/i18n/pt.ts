@@ -148,4 +148,11 @@ export const pt: Messages = {
   'split.tooLong': '{used} mil de {max} mil caracteres: passa do limite. Desmarque uma parte.',
   'library.saveCurrent': 'Salvar a música aberta neste aparelho',
   'error.link-cut': 'Este link chegou cortado: o aplicativo de mensagens não entregou a partitura inteira. Peça ao regente um link com menos vozes.',
+  'shareFile.menu': 'Baixar arquivo para enviar (.html)',
+  'shareFile.split': 'Ou baixe um arquivo com a partitura inteira (.html) e envie como documento',
+  'shareFile.open': 'Abrir no Chorus',
+  'shareFile.intro': 'Partitura para ensaiar no Chorus. Toque no botão para abrir.',
+  'shareFile.hint': 'Se o botão não abrir, abra este arquivo no Chorus em "Abrir partitura".',
+  'shareFile.saved': 'Arquivo salvo. Envie como documento no WhatsApp ou em outro aplicativo.',
+  'shareFile.notChorus': 'Esta página não é uma partitura do Chorus.',
 };
