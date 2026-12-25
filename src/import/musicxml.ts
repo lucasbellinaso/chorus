@@ -218,6 +218,11 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
               }
             }
           }
+          // "subito p", "sub. f": the level jumps instead of easing.
+          const words = children(el, 'direction-type').flatMap((type) => children(type, 'words')).map((w) => w.textContent ?? '').join(' ');
+          if (/\bsub(ito|\.)/i.test(words)) {
+            for (const mark of pm.marks.slice(before)) if (mark.kind === 'level') mark.sudden = true;
+          }
           // A playback level with no written mark, as <sound dynamics="…">.
           const percent = Number.parseFloat(sound?.getAttribute('dynamics') ?? '');
           if (Number.isFinite(percent) && percent >= 0 && !pm.marks.slice(before).some((m) => m.kind === 'level' || m.kind === 'attack')) {

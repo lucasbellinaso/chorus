@@ -1,12 +1,15 @@
-// Loudness marks of a score (p, f, crescendo, accents) turned into a gain for
-// each note, relative to mezzo-forte (1). The player multiplies it with the
-// part's own volume, so the modes and the mixer still apply on top.
+// Loudness marks of a score (p, f, crescendo, accents) turned into two
+// numbers per note, relative to mezzo-forte (1): the level of the passage
+// (p, f, crescendo), which the player eases into over about a third of a
+// second, and the note's own accent (accent, sf, fp), which it plays at once.
+// The part's own volume, the modes and the mixer still apply on top.
 import { compare, toNumber, type Rational } from '../model/rational';
 import type { ScoreEvent } from '../model/score';
 
 /** A mark read from MusicXML, at an absolute position in whole notes. */
 export type DynamicMark =
-  | { partId: string; at: Rational; kind: 'level'; gain: number }
+  /** A level; sudden ("subito") jumps there at once instead of easing. */
+  | { partId: string; at: Rational; kind: 'level'; gain: number; sudden?: boolean }
   /** sf, sfz, fz…: the next notes louder, the level unchanged. */
   | { partId: string; at: Rational; kind: 'boost'; gain: number }
   /** fp, sfp: the next notes loud, then a soft level. */
@@ -99,16 +102,17 @@ export function applyDynamics(events: ScoreEvent[], marks: DynamicMark[], notes:
     const firstStartFrom = (t: number) => starts.find((s) => s >= t - 1e-9);
 
     // Levels in time order; attacks become a level after their first notes.
-    const levels: Array<{ at: number; gain: number }> = [];
+    const levels: Array<{ at: number; gain: number; sudden?: boolean }> = [];
     const boosts = new Map<number, number>(); // note start -> multiplier
     const attacks = new Map<number, number>(); // note start -> level of the attack
     for (const mark of partMarks) {
       const at = toNumber(mark.at);
-      if (mark.kind === 'level') levels.push({ at, gain: mark.gain });
+      if (mark.kind === 'level') levels.push({ at, gain: mark.gain, ...(mark.sudden ? { sudden: true } : {}) });
       else if (mark.kind === 'boost' || mark.kind === 'attack') {
         const target = firstStartFrom(at);
         if (target !== undefined) (mark.kind === 'attack' ? attacks : boosts).set(target, mark.gain);
-        if (mark.kind === 'attack') levels.push({ at: target !== undefined ? target + 1e-6 : at, gain: mark.after });
+        // fp: the passage drops to p at once, on the loud note itself.
+        if (mark.kind === 'attack') levels.push({ at: target ?? at, gain: mark.after, sudden: true });
       }
     }
     const levelAt = (t: number, list: Array<{ at: number; gain: number }>) => {
@@ -143,18 +147,26 @@ export function applyDynamics(events: ScoreEvent[], marks: DynamicMark[], notes:
     }
     const allLevels = [...levels, ...wedges.filter((w) => !levels.some((l) => l.at >= w.end - 1e-9 && l.at <= w.end + WEDGE_TARGET_REACH)).map((w) => ({ at: w.end, gain: w.to }))].sort((a, b) => a.at - b.at);
 
+    // Sudden levels land on the first note at or after their mark.
+    const suddenStarts = new Set(levels.filter((l) => l.sudden).map((l) => firstStartFrom(l.at)).filter((s): s is number => s !== undefined));
+    const round = (value: number) => Math.round(value * 1000) / 1000;
+
     for (const event of sounding) {
       const t = toNumber(event.start);
       const extra = notes.get(event.id);
-      let gain = levelAt(t, allLevels);
+      let level = levelAt(t, allLevels);
       const wedge = wedges.find((w) => t >= w.start - 1e-9 && t < w.end - 1e-9);
-      if (wedge) gain = wedge.from + ((wedge.to - wedge.from) * (t - wedge.start)) / (wedge.end - wedge.start);
-      if (extra?.override !== undefined) gain = extra.override;
-      gain = attacks.get(t) ?? gain;
-      gain *= boosts.get(t) ?? 1;
-      if (extra?.accent) gain *= extra.accent;
-      gain = clamp(gain);
-      if (Math.abs(gain - 1) > 1e-6) event.dynamics = Math.round(gain * 1000) / 1000;
+      if (wedge) level = wedge.from + ((wedge.to - wedge.from) * (t - wedge.start)) / (wedge.end - wedge.start);
+      if (extra?.override !== undefined) level = extra.override;
+      level = clamp(level);
+      // The note's own push over the level: an fp's loud attack, sf, accents.
+      let accent = (attacks.get(t) ?? level) / level;
+      accent *= boosts.get(t) ?? 1;
+      if (extra?.accent) accent *= extra.accent;
+      accent = clamp(level * accent) / level;
+      if (Math.abs(level - 1) > 1e-6) event.dynamics = round(level);
+      if (Math.abs(accent - 1) > 1e-6) event.accent = round(accent);
+      if (suddenStarts.has(t)) event.dynamicsSudden = true;
     }
   }
 }

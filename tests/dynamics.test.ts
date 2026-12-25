@@ -10,10 +10,9 @@ const note = (extra = '', attrs = '') => `<note${attrs}><pitch><step>C</step><oc
 const dyn = (mark: string) => `<direction><direction-type><dynamics><${mark}/></dynamics></direction-type></direction>`;
 const wedge = (type: string) => `<direction><direction-type><wedge type="${type}"/></direction-type></direction>`;
 const measure = (n: number, body: string) => `<measure number="${n}">${n === 1 ? ATTR : ''}${body}</measure>`;
-const gains = (measures: string, part = 'P1') =>
-  parseMusicXml(scoreXml([{ id: part, name: 'Soprano', measures }]))
-    .events.filter((e) => e.kind !== 'rest')
-    .map((e) => e.dynamics ?? 1);
+const notesOf = (measures: string, part = 'P1') => parseMusicXml(scoreXml([{ id: part, name: 'Soprano', measures }])).events.filter((e) => e.kind !== 'rest');
+/** What each note sounds at: the passage's level times its own accent. */
+const gains = (measures: string) => notesOf(measures).map((e) => (e.dynamics ?? 1) * (e.accent ?? 1));
 
 describe('loudness marks', () => {
   it('plays mezzo-forte before any mark and holds a mark until the next', () => {
@@ -87,8 +86,32 @@ describe('loudness marks', () => {
     expect(score.events.filter((e) => e.partId === 'A').every((e) => e.dynamics === undefined)).toBe(true);
   });
 
-  it('gives each timeline note the gain of the note it starts on', () => {
-    const score = parseMusicXml(scoreXml([{ id: 'P1', name: 'Soprano', measures: measure(1, `${dyn('p')}${note().repeat(4)}`) }]));
-    expect(buildTimeline(score).notes.map((n) => n.gain)).toEqual([0.6, 0.6, 0.6, 0.6]);
+  it('gives each timeline note the level and accent of the note it starts on', () => {
+    const accent = '<notations><articulations><accent/></articulations></notations>';
+    const score = parseMusicXml(scoreXml([{ id: 'P1', name: 'Soprano', measures: measure(1, `${dyn('p')}${note()}${note(accent)}${note()}${note()}`) }]));
+    const notes = buildTimeline(score).notes;
+    expect(notes.map((n) => n.level)).toEqual([0.6, 0.6, 0.6, 0.6]);
+    expect(notes.map((n) => n.accent)).toEqual([1, 1.15, 1, 1]);
+    expect(notes.every((n) => !n.sudden)).toBe(true);
+  });
+
+  it('keeps accents and sf apart from the level, which the player eases', () => {
+    const accent = '<notations><articulations><accent/></articulations></notations>';
+    const notes = notesOf(measure(1, `${dyn('p')}${note(accent)}${dyn('sfz')}${note()}${note()}${note()}`));
+    expect(notes.map((e) => e.dynamics)).toEqual([0.6, 0.6, 0.6, 0.6]);
+    expect(notes[0]!.accent).toBeCloseTo(1.15);
+    expect(notes[1]!.accent).toBeCloseTo(1.3);
+    expect(notes[2]!.accent).toBeUndefined();
+  });
+
+  it('jumps at once for subito and fp, eases for the rest', () => {
+    const subito = `<direction><direction-type><words>subito</words></direction-type><direction-type><dynamics><p/></dynamics></direction-type></direction>`;
+    const eased = notesOf(measure(1, `${dyn('f')}${note()}${dyn('p')}${note()}${note()}${note()}`));
+    expect(eased.some((e) => e.dynamicsSudden)).toBe(false);
+    const sudden = notesOf(measure(1, `${dyn('f')}${note()}${subito}${note()}${note()}${note()}`));
+    expect(sudden.map((e) => e.dynamicsSudden ?? false)).toEqual([false, true, false, false]);
+    const fp = notesOf(measure(1, `${dyn('fp')}${note()}${note()}${note()}${note()}`));
+    expect(fp[0]).toMatchObject({ dynamics: 0.6, dynamicsSudden: true });
+    expect(fp[0]!.accent).toBeCloseTo(1.15 / 0.6);
   });
 });
