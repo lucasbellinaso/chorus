@@ -311,3 +311,6 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .transpose-step { flex: none; min-width: 52px; min-height: 48px; font-size: 1.5rem; font-weight: 700; line-height: 1; }
 .transpose-value { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .transpose-reset[hidden] { display: none; }
+/* A hidden control (Instrumentos in a score with no instruments) takes no
+   room: the attribute must win over the buttons' own display. */
+.control-row [hidden], .voice-picker [hidden] { display: none !important; }
