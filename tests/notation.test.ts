@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+// OSMD runs here in jsdom with fake text metrics: this checks the link
+// between events and drawn glyphs, not the visual layout.
+import { readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { parseMusicXml } from '../src/import';
+import { collectGlyphs } from '../src/notation/osmd-view';
+import { buildRenderMap, type GlyphInfo } from '../src/notation/render-map';
+import { scoreXml } from './helpers';
+
+beforeAll(() => {
+  const proto = window.HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
+  proto.getContext = () =>
+    new Proxy(
+      { measureText: (t: string) => ({ width: String(t).length * 6 }), createLinearGradient: () => ({ addColorStop() {} }) },
+      { get: (target, key) => (key in target ? target[key as keyof typeof target] : () => undefined) },
+    );
+  proto.toDataURL = () => 'data:image/png;base64,';
+  (window.SVGElement.prototype as unknown as { getBBox: () => DOMRect }).getBBox = function (this: Element) {
+    return { x: 0, y: 0, width: (this.textContent ?? '').length * 6, height: 10 } as DOMRect;
+  };
+});
+
+async function renderWithOsmd(xml: string) {
+  const { OpenSheetMusicDisplay, Pitch } = await import('opensheetmusicdisplay');
+  const container = document.createElement('div');
+  Object.defineProperty(container, 'offsetWidth', { value: 800 });
+  document.body.append(container);
+  const osmd = new OpenSheetMusicDisplay(container, { backend: 'svg', autoResize: false, drawTitle: false });
+  await osmd.load(xml);
+  osmd.render();
+  return collectGlyphs(osmd, Pitch.OctaveXmlDifference);
+}
+
+describe('render map with OpenSheetMusicDisplay', () => {
+  it('links every event of the Stage 0 fixture to its own glyph (acceptance test 6)', async () => {
+    const xml = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
+    const score = parseMusicXml(xml);
+    const glyphs = await renderWithOsmd(xml);
+    const map = buildRenderMap(score, glyphs);
+    expect(map.unmatched).toBe(0);
+    expect([...map.elements.keys()].sort()).toEqual(score.events.map((e) => e.id).sort());
+    const owners = new Map<Element, string>();
+    for (const [id, els] of map.elements) {
+      expect(els).toHaveLength(1);
+      for (const el of els) {
+        expect(owners.has(el), `glyph shared by ${owners.get(el)} and ${id}`).toBe(false);
+        owners.set(el, id);
+      }
+    }
+  });
+
+  it('maps both noteheads of a chord and two voices on one staff', async () => {
+    const note = (step: string, octave: number, dur: number, extra = '') =>
+      `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${dur}</duration>${extra}</note>`;
+    const measures = `<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${note('C', 5, 2, '<voice>1</voice><type>half</type>')}${note('E', 5, 2, '<chord/><voice>1</voice><type>half</type>')}${note('D', 5, 2, '<voice>1</voice><type>half</type>')}<backup><duration>4</duration></backup>${note('G', 4, 4, '<voice>2</voice><type>whole</type>')}</measure>`;
+    const xml = scoreXml([{ id: 'P1', name: 'Soprano', measures }]);
+    const score = parseMusicXml(xml);
+    const map = buildRenderMap(score, await renderWithOsmd(xml));
+    expect(map.unmatched).toBe(0);
+    expect(map.elements.get('P1-m0-v1-e1')).toHaveLength(2); // C5 + E5 chord
+    expect(map.elements.get('P1-m0-v1-e2')).toHaveLength(1);
+    expect(map.elements.get('P1-m0-v2-e1')).toHaveLength(1);
+  });
+});
+
+describe('render map matching rules', () => {
+  it('tells apart two voices singing the same note at the same time', () => {
+    const note = (step: string, dur: number, voice: number) =>
+      `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>${dur}</duration><voice>${voice}</voice></note>`;
+    const measures = `<measure number="1"><attributes><divisions>1</divisions></attributes>${note('A', 4, 1)}<backup><duration>4</duration></backup>${note('A', 4, 2)}</measure>`;
+    const score = parseMusicXml(scoreXml([{ id: 'P1', name: 'S', measures }]));
+    const glyph = (voice: number, element: string): GlyphInfo<string> => ({ partIndex: 0, measureIndex: 0, onset: 0, voice, isRest: false, step: 'A', octave: 4, element });
+    const map = buildRenderMap(score, [glyph(2, 'second'), glyph(1, 'first')]);
+    expect(map.elements.get('P1-m0-v1-e1')).toEqual(['first']);
+    expect(map.elements.get('P1-m0-v2-e1')).toEqual(['second']);
+    expect(buildRenderMap(score, [{ ...glyph(1, 'x'), step: 'B' }]).unmatched).toBe(1);
+  });
+});

@@ -69,3 +69,13 @@ select, button {
   .mixer-row { grid-template-columns: 1fr auto auto; }
   .mixer-row input[type='range'] { grid-column: 1 / -1; grid-row: 2; }
 }
+.notation { padding: 8px; }
+.sheet { max-height: 60dvh; overflow: auto; -webkit-overflow-scrolling: touch; background: #fff; }
+.sheet svg { display: block; }
+/* Sounding notes: colour plus a thicker outline, so the cue does not rely on colour alone. */
+.sheet .chorus-active path,
+.sheet .chorus-active rect { fill: #0b7a46 !important; stroke: #0b7a46 !important; stroke-width: 1.5px; }
+.sheet .chorus-dimmed { opacity: 0.35; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .sheet { max-height: 70dvh; }
+}

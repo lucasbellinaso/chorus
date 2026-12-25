@@ -4,9 +4,10 @@ import type { AudioBackend } from '../audio/player';
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
 import { Player } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
-import { ImportError, importScore } from '../import';
+import { ImportError, openScore } from '../import';
+import type { NotationView } from '../notation/osmd-view';
 import type { Score } from '../model/score';
-import { buildTimeline, type PlaybackTimeline } from '../timeline/timeline';
+import { buildTimeline, eventsAt, measureInstanceAt, type PlaybackTimeline } from '../timeline/timeline';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
 
@@ -14,6 +15,7 @@ interface State {
   score?: Score;
   timeline?: PlaybackTimeline;
   player?: Player;
+  view?: NotationView;
   mix: Record<string, PartMix>;
   starting: boolean;
 }
@@ -50,6 +52,11 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
   const notice = el('p', { class: 'notice' });
   header.append(title, byline, notice);
 
+  const notation = el('section', { class: 'panel notation' });
+  const notationStatus = el('p', { class: 'hint' });
+  const sheet = el('div', { class: 'sheet' });
+  notation.append(notationStatus, sheet);
+
   const transport = el('section', { class: 'transport' });
   const playButton = el('button', { class: 'play', type: 'button' });
   const stopButton = el('button', { type: 'button' });
@@ -63,7 +70,7 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
   mixer.append(mixerTitle, mixerRows, soundNote);
 
   const status = el('p', { class: 'status', role: 'status' });
-  root.replaceChildren(header, status, transport, mixer);
+  root.replaceChildren(header, status, notation, transport, mixer);
 
   function getMix(partId: string): PartMix {
     return state.player?.getMix(partId) ?? state.mix[partId] ?? { ...DEFAULT_MIX };
@@ -122,9 +129,28 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
     renderMixer();
   }
 
+  let lastMeasure = -1;
+  function renderHighlight(): void {
+    const { timeline, player, view } = state;
+    if (!timeline || !view) return;
+    if (!player || (!player.playing && player.positionMs === 0)) {
+      view.highlight([]);
+      lastMeasure = -1;
+      return;
+    }
+    const ms = player.positionMs;
+    view.highlight(eventsAt(timeline, ms).map((e) => e.eventId));
+    const measure = measureInstanceAt(timeline, ms);
+    if (measure !== lastMeasure) {
+      lastMeasure = measure;
+      view.revealActive(sheet);
+    }
+  }
+
   let frame = 0;
   function tick(): void {
     renderPosition();
+    renderHighlight();
     if (state.player?.playing) frame = requestAnimationFrame(tick);
     else {
       frame = 0;
@@ -137,7 +163,10 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
     const player = new Player(await createBackend());
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
-    player.onEnd(() => renderStatic());
+    player.onEnd(() => {
+      renderStatic();
+      renderHighlight();
+    });
     state.player = player;
     return player;
   }
@@ -166,6 +195,7 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
   stopButton.addEventListener('click', () => {
     state.player?.stop();
     renderStatic();
+    renderHighlight();
   });
 
   async function load(): Promise<void> {
@@ -174,15 +204,30 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
       const response = await fetch(options.scoreUrl);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const score = await importScore(bytes, options.scoreUrl);
+      const { score, xml } = await openScore(bytes, options.scoreUrl);
       state.score = score;
       state.timeline = buildTimeline(score);
       status.textContent = '';
+      renderStatic();
+      await showNotation(xml, score);
     } catch (error) {
       console.error(error);
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
     }
     renderStatic();
+  }
+
+  async function showNotation(xml: string, score: Score): Promise<void> {
+    notationStatus.textContent = t('notation.loading');
+    try {
+      const { NotationView } = await import('../notation/osmd-view');
+      state.view ??= new NotationView(sheet);
+      await state.view.load(xml, score);
+      notationStatus.textContent = '';
+    } catch (error) {
+      console.error(error);
+      notationStatus.textContent = t('notation.error');
+    }
   }
 
   void load();
