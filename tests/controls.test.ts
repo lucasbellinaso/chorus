@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
-import { buildTimeline, eventStartMs, loopRangeForMeasures, stepMeasure } from '../src/timeline/timeline';
+import { activeEventsUntil, buildTimeline, eventStartMs, eventsAt, loopRangeForMeasures, stepMeasure } from '../src/timeline/timeline';
 import { isSafeScorePath, parseSettings, serializeSettings } from '../src/ui/url-state';
 import { scoreXml } from './helpers';
 
@@ -69,5 +69,17 @@ describe('passage loop and note seeking', () => {
     expect(stepMeasure(satb, starts[1]! + 100, 1)).toBe(starts[2]);
     const last = starts[starts.length - 1]!;
     expect(stepMeasure(satb, last + 50, 1)).toBe(last);
+  });
+
+  it('finds the sounding events and how long they stay the same, like eventsAt', () => {
+    for (let ms = 0; ms < satb.durationMs; ms += 97) {
+      const found = activeEventsUntil(satb, ms);
+      const ids = (list: Array<{ eventId: string }>) => list.map((e) => e.eventId).sort();
+      expect(ids(found.events)).toEqual(ids(eventsAt(satb, ms)));
+      expect(found.fromMs).toBeLessThanOrEqual(ms);
+      expect(found.untilMs).toBeGreaterThan(ms);
+      // Anywhere inside the span the answer is the same.
+      expect(ids(eventsAt(satb, (Math.max(found.fromMs, 0) + Math.min(found.untilMs, satb.durationMs)) / 2))).toEqual(ids(found.events));
+    }
   });
 });

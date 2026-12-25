@@ -45,8 +45,38 @@ export interface AudioBackend {
   currentTime(): number;
   /** Estimated delay between scheduling and hearing, in seconds. */
   outputLatency(): number;
+  /**
+   * Optional: audio-clock time being heard right now, smooth between audio
+   * callbacks (phones advance currentTime in coarse steps). Falls back to
+   * currentTime() - outputLatency().
+   */
+  heardTime?(): number;
   /** Runs fn on the main thread when audio time `time` is heard. */
   atAudioTime(fn: () => void, time: number): void;
+}
+
+/** The browser did not let audio start (e.g. some in-app browsers). */
+export class AudioBlockedError extends Error {
+  constructor() {
+    super('audio blocked');
+    this.name = 'AudioBlockedError';
+  }
+}
+
+/**
+ * Creates and resumes an AudioContext synchronously. Call it directly in a
+ * tap handler, before any await, so the browser counts it as user-started.
+ */
+export function unlockAudio(): AudioContext | undefined {
+  const Ctor = globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return undefined;
+  try {
+    const context = new Ctor({ latencyHint: 'interactive' });
+    void context.resume().catch(() => undefined);
+    return context;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface LoopRange {
@@ -69,6 +99,8 @@ export class Player {
   private tempo = 1;
   private loopRange: LoopRange | null = null;
   private endListeners = new Set<() => void>();
+  /** Last position reported while playing, to hide tiny backward wobbles. */
+  private lastHeardMs = -1;
 
   constructor(private readonly backend: AudioBackend) {
     const t = backend.transport;
@@ -136,14 +168,23 @@ export class Player {
   /** Position in timeline milliseconds (100 % tempo), as currently heard. */
   get positionMs(): number {
     const t = this.backend.transport;
-    if (t.state !== 'started') return ticksToMs(t.ticks);
-    const heard = this.backend.currentTime() - this.backend.outputLatency();
-    return Math.max(0, ticksToMs(t.getTicksAtTime(heard)));
+    if (t.state !== 'started') {
+      this.lastHeardMs = -1;
+      return ticksToMs(t.ticks);
+    }
+    const heard = this.backend.heardTime?.() ?? this.backend.currentTime() - this.backend.outputLatency();
+    const ms = Math.max(0, ticksToMs(t.getTicksAtTime(heard)));
+    // Clock estimates can step back by a few ms; a real jump back (loop,
+    // seek) is far larger.
+    if (ms < this.lastHeardMs && this.lastHeardMs - ms < 80) return this.lastHeardMs;
+    this.lastHeardMs = ms;
+    return ms;
   }
 
   seek(ms: number): void {
     const clamped = Math.min(Math.max(0, ms), this.durationMs);
     this.releaseAll();
+    this.lastHeardMs = -1;
     this.backend.transport.ticks = msToTicks(clamped);
   }
 

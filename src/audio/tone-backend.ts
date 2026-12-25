@@ -3,17 +3,34 @@
 // Sound: a soft synthesized voice per part (filtered triangle-like tone with
 // a gentle envelope). Sampled choir sounds are a later option.
 import type { Part } from '../model/score';
-import type { AudioBackend, VoiceLike } from './player';
+import { AudioBlockedError, type AudioBackend, type VoiceLike } from './player';
 
-export async function createToneBackend(): Promise<AudioBackend> {
+const START_TIMEOUT_MS = 3000;
+
+/**
+ * context: an AudioContext created and resumed synchronously inside the
+ * user's tap (see unlockAudio). Some in-app browsers (Android WebViews) only
+ * let audio start inside the gesture itself, and loading Tone.js first would
+ * lose it.
+ */
+export async function createToneBackend(context?: AudioContext): Promise<AudioBackend> {
   const Tone = await import('tone');
+  if (context) Tone.setContext(context);
   const transport = Tone.getTransport();
-  const context = Tone.getContext();
+  const toneContext = Tone.getContext();
 
   return {
     transport: transport as unknown as AudioBackend['transport'],
     async start() {
-      await Tone.start();
+      // Tone.start() can wait forever where the browser refuses to start
+      // audio; give up after a few seconds and say so instead of hanging.
+      let timer = 0;
+      const timeout = new Promise<void>((resolve) => {
+        timer = window.setTimeout(resolve, START_TIMEOUT_MS);
+      });
+      await Promise.race([Tone.start(), timeout]);
+      window.clearTimeout(timer);
+      if (toneContext.state !== 'running') throw new AudioBlockedError();
     },
     createVoice(part: Part): VoiceLike {
       const channel = new Tone.Channel({ volume: 0 }).toDestination();
@@ -40,11 +57,20 @@ export async function createToneBackend(): Promise<AudioBackend> {
       };
     },
     currentTime() {
-      return context.rawContext.currentTime;
+      return toneContext.rawContext.currentTime;
     },
     outputLatency() {
-      const raw = context.rawContext as unknown as { outputLatency?: number; baseLatency?: number };
+      const raw = toneContext.rawContext as unknown as { outputLatency?: number; baseLatency?: number };
       return raw.outputLatency || raw.baseLatency || 0;
+    },
+    heardTime() {
+      const raw = toneContext.rawContext as unknown as AudioContext;
+      const fallback = raw.currentTime - (raw.outputLatency || raw.baseLatency || 0);
+      const stamp = typeof raw.getOutputTimestamp === 'function' ? raw.getOutputTimestamp() : undefined;
+      if (!stamp?.performanceTime || stamp.contextTime === undefined) return fallback;
+      // Time leaving the speaker at that stamp, moved on to this instant.
+      const heard = stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000;
+      return Math.abs(heard - fallback) < 0.5 ? heard : fallback;
     },
     atAudioTime(fn, time) {
       Tone.getDraw().schedule(fn, time);

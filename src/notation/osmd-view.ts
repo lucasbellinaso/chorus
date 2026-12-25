@@ -4,7 +4,7 @@
 // OSMD is imported on demand so the page shell loads first.
 import type { Score } from '../model/score';
 import type { PlaybackTimeline } from '../timeline/timeline';
-import { buildFlowTrack, flowX, playedCount, type FlowTrack, type MeasureSpan } from './flow';
+import { FlowFollower, buildFlowTrack, flowSpeed, flowX, type FlowTrack, type MeasureSpan } from './flow';
 import { buildRenderMap, type GlyphInfo, type RenderMap } from './render-map';
 import { revealOffsets, unionBox, visibleArea } from './reveal';
 
@@ -17,7 +17,6 @@ type Osmd = InstanceType<OsmdModule['OpenSheetMusicDisplay']>;
 
 const ACTIVE_CLASS = 'chorus-active';
 const DIMMED_CLASS = 'chorus-dimmed';
-const PLAYED_CLASS = 'chorus-played';
 // MusicXML pitch names indexed by OSMD's NoteEnum value (semitones above C).
 const STEP_BY_SEMITONE: Record<number, string> = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
 
@@ -82,12 +81,16 @@ export class NotationView {
   private xml = '';
   private layout: NotationLayout = 'page';
   private timeline: PlaybackTimeline | undefined;
-  private track: FlowTrack = { times: [], xs: [] };
+  private track: FlowTrack = { times: [], xs: [], slopes: [] };
   private lastOffset = Number.NaN;
   private onlyPart: string | null = null;
-  /** Drawn events sorted by x, for marking the ones already played. */
-  private byX: Array<{ x: number; id: string }> = [];
-  private played = 0;
+  /** The moving drawing and the box width, cached so a frame reads no layout. */
+  private page: HTMLElement | null = null;
+  private boxWidth = 0;
+  private follower = new FlowFollower();
+  private lastFrameAt = 0;
+  /** Tracking error of the last frame: score position minus reference, px and ms. */
+  readonly trackingError = { px: 0, ms: 0 };
 
   constructor(private readonly container: HTMLElement) {}
 
@@ -123,6 +126,8 @@ export class NotationView {
     if (!this.resizeObserver && typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
         const width = this.container.clientWidth;
+        this.boxWidth = width;
+        this.lastOffset = Number.NaN;
         if (Math.abs(width - this.lastWidth) < 8) return; // in flow layout this catches turning the phone
         window.clearTimeout(this.renderTimer);
         this.renderTimer = window.setTimeout(() => this.render(), 150);
@@ -181,9 +186,9 @@ export class NotationView {
   /** Measures where each drawn note and measure sits on the line. */
   private buildTrack(): void {
     this.lastOffset = Number.NaN;
-    this.track = { times: [], xs: [] };
-    this.byX = [];
-    this.played = 0;
+    this.track = { times: [], xs: [], slopes: [] };
+    this.page = this.container.querySelector<HTMLElement>('svg')?.parentElement ?? null;
+    this.boxWidth = this.container.clientWidth;
     const svg = this.container.querySelector('svg');
     if (this.layout !== 'flow' || !this.osmd || !this.timeline || !svg) return;
     const origin = svg.getBoundingClientRect().left;
@@ -208,7 +213,6 @@ export class NotationView {
       spans.set(measure.parentSourceMeasure.measureListIndex, { start, end: start + box.Size.width * scale });
     }
     this.track = buildFlowTrack(this.timeline, eventX, spans);
-    this.byX = [...eventX].map(([id, x]) => ({ id, x })).sort((a, b) => a.x - b.x);
   }
 
   /**
@@ -216,20 +220,27 @@ export class NotationView {
    * time sits under the playhead (a fraction of the visible width from the
    * left). Cheap enough for every animation frame: one CSS transform.
    */
-  setFlowPosition(ms: number, playheadFraction = 0.3): void {
-    if (this.layout !== 'flow' || this.track.times.length === 0) return;
-    const page = this.container.querySelector<HTMLElement>('svg')?.parentElement;
-    if (!page) return;
-    const x = flowX(this.track, ms);
-    // Notes that have passed the line are drawn lighter. Only the events
-    // whose state changed since the last frame are touched.
-    const played = ms > 0 ? playedCount(this.byX, x) : 0;
-    for (let i = Math.min(played, this.played); i < Math.max(played, this.played); i++) this.setClass(this.byX[i]!.id, PLAYED_CLASS, i < played);
-    this.played = played;
-    const offset = Math.round((this.container.clientWidth * playheadFraction - x) * 2) / 2;
+  setFlowPosition(ms: number, rate = 0, playheadFraction = 0.3): void {
+    if (this.layout !== 'flow' || this.track.times.length === 0 || !this.page) return;
+    // rate: score milliseconds per real millisecond (the tempo factor) while
+    // playing, 0 when paused. Playing, a closed-loop follower moves the score
+    // smoothly onto the reference; paused, it sits exactly on it.
+    const now = performance.now();
+    const dt = this.lastFrameAt ? (now - this.lastFrameAt) / 1000 : 0;
+    this.lastFrameAt = now;
+    const xr = flowX(this.track, ms);
+    const speed = flowSpeed(this.track, ms); // px per score ms
+    let x = xr;
+    if (rate > 0) x = this.follower.step(xr, speed * rate * 1000, dt);
+    else this.follower.reset(xr);
+    this.trackingError.px = x - xr;
+    this.trackingError.ms = speed > 0 ? (x - xr) / speed : 0;
+    // Notes already played look lighter through a fixed veil left of the
+    // playhead (CSS), so nothing in the drawing changes per frame but this.
+    const offset = Math.round((this.boxWidth * playheadFraction - x) * 4) / 4;
     if (offset === this.lastOffset) return;
     this.lastOffset = offset;
-    page.style.transform = `translate3d(${offset}px, 0, 0)`;
+    this.page.style.transform = `translate3d(${offset}px, 0, 0)`;
   }
 
   get renderMap(): RenderMap<Element> {

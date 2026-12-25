@@ -261,3 +261,31 @@ export function stepMeasure(timeline: PlaybackTimeline, ms: number, direction: -
   if (ms - current.startMs > graceMs) return current.startMs;
   return list[Math.max(0, i - 1)]!.startMs;
 }
+
+/**
+ * Events active at ms and until when that set stays the same, so callers
+ * running every animation frame can skip the search until then.
+ */
+export function activeEventsUntil(timeline: PlaybackTimeline, ms: number): { events: TimelineEvent[]; fromMs: number; untilMs: number } {
+  const list = timeline.events; // sorted by startMs
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid]!.startMs <= ms) lo = mid + 1;
+    else hi = mid;
+  }
+  // lo: first event starting after ms.
+  let untilMs = lo < list.length ? list[lo]!.startMs : Number.POSITIVE_INFINITY;
+  let fromMs = Number.NEGATIVE_INFINITY;
+  const events: TimelineEvent[] = [];
+  for (let i = 0; i < lo; i++) {
+    const e = list[i]!;
+    if (e.endMs > ms) {
+      events.push(e);
+      untilMs = Math.min(untilMs, e.endMs);
+      fromMs = Math.max(fromMs, e.startMs);
+    } else fromMs = Math.max(fromMs, e.endMs);
+  }
+  return { events, fromMs, untilMs };
+}

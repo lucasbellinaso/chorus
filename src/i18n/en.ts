@@ -71,7 +71,10 @@ export const en = {
   'error.mxl-no-score': 'No score was found inside the compressed file.',
   'error.unknown-format': 'Chorus does not recognize this file type. Use MusicXML (.musicxml, .xml or .mxl).',
   'error.network': 'The score could not be downloaded.',
+  'debug.fps': '{fps} fps · worst frame {worst} ms · our code ≤ {js} ms · clock stalls {steps} · lag {errPx} px ({errMs} ms)',
   'error.audio': 'Audio could not start on this device.',
+  'error.audioBlocked': 'This browser did not let the sound start. Tap play again, or open Chorus in Chrome or another browser.',
+  'error.animation': 'The score stopped following the music because of an error:',
 } as const;
 
 export type MessageKey = keyof typeof en;
