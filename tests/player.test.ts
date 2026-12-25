@@ -15,15 +15,21 @@ class FakeTransport implements TransportLike {
   loopStart: number | string = 0;
   loopEnd: number | string = 0;
   state: 'started' | 'stopped' | 'paused' = 'stopped';
-  events: Array<{ tick: number; callback: (time: number) => void }> = [];
+  events: Array<{ id: number; tick: number; callback: (time: number) => void }> = [];
+  private nextId = 0;
   ticksAt = (time: number) => Math.round(time * 1000); // test hook
   schedule(callback: (time: number) => void, time: string) {
     expect(time).toMatch(/^\d+i$/);
-    this.events.push({ tick: Number.parseInt(time, 10), callback });
-    return this.events.length;
+    const id = ++this.nextId;
+    this.events.push({ id, tick: Number.parseInt(time, 10), callback });
+    return id;
   }
   cancel() {
     this.events = [];
+  }
+  clear(id: number) {
+    const i = this.events.findIndex((e) => e.id === id);
+    if (i >= 0) this.events.splice(i, 1);
   }
   startedAt: number | undefined;
   start(time?: number) {
@@ -208,6 +214,39 @@ describe('player scheduling', () => {
     transport.ticksAt = (time) => Math.round(time * PPQ); // 1 s of audio clock = 1 s of timeline
     setClock(2.05);
     expect(player.positionMs).toBeCloseTo(2000, 0); // 50 ms output latency subtracted
+  });
+
+  it('brings back the notes held where playback starts or jumps, for what is left of them', async () => {
+    const { transport, voices, player } = setup();
+    const halfMs = 2 * (60000 / 72); // the soprano's first G4
+    player.seek(800);
+    await player.play();
+    const at = msToTicks(800);
+    transport.fire(at, at + 1);
+    expect(voices.get('PS')!.triggers).toEqual([[67, (halfMs - 800) / 1000, at / 1000]]);
+    const count = transport.events.length; // the one-off removed itself when it fired
+    player.seek(800);
+    player.seek(800); // replaced, not added
+    expect(transport.events.length).toBe(count + 1);
+    player.seek(halfMs - 50); // under 0.1 s left of the G4: not brought back
+    const near = msToTicks(halfMs - 50);
+    transport.fire(near, near + 1);
+    expect(voices.get('PS')!.triggers).toHaveLength(1);
+  });
+
+  it('brings back the notes held at the start of a loop on every pass, once', () => {
+    const { transport, voices, player } = setup();
+    player.setLoop({ startMs: 800, endMs: 3000 });
+    const at = msToTicks(800);
+    transport.fire(at, at + 1);
+    transport.fire(at, at + 1); // the second pass
+    expect(voices.get('PS')!.triggers.map((t) => t[0])).toEqual([67, 67]);
+    player.setLoop({ startMs: 800, endMs: 2500 });
+    transport.fire(at, at + 1);
+    expect(voices.get('PS')!.triggers).toHaveLength(3); // the old loop's event is gone
+    player.setLoop(null);
+    transport.fire(at, at + 1);
+    expect(voices.get('PS')!.triggers).toHaveLength(3);
   });
 
   it('loops a passage and keeps the end-of-piece stop from firing inside it', () => {
