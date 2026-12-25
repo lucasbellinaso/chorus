@@ -1,6 +1,6 @@
 // Transport icons drawn as simple inline SVG shapes (no icon library).
 // They inherit the button's text colour; buttons carry translated labels.
-export type IconName = 'play' | 'pause' | 'start' | 'prev' | 'next' | 'loop';
+export type IconName = 'play' | 'pause' | 'start' | 'prev' | 'next' | 'loop' | 'more' | 'settings' | 'close' | 'folder' | 'share' | 'download' | 'solo';
 
 const PATHS: Record<IconName, string> = {
   play: '<path d="M8 5v14l11-7z"/>',
@@ -8,6 +8,13 @@ const PATHS: Record<IconName, string> = {
   start: '<path d="M4 5h2.5v14H4zM14 6v12L7 12zM21 6v12l-7-6z"/>',
   prev: '<path d="M15 6v12L6 12zM17 5h2.5v14H17z"/>',
   next: '<path d="M9 6v12l9-6zM4.5 5H7v14H4.5z"/>',
+  more: '<circle cx="12" cy="5" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="19" r="2.2"/>',
+  settings: '<path d="M3 6h10v2H3zM17 6h4v2h-4zM14 4h2.5v6H14zM3 16h4v2H3zM11 16h10v2H11zM7.5 14H10v6H7.5z"/>',
+  close: '<path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/>',
+  folder: '<path d="M3 6h7l2 2h9v11H3zM5 10v7h14v-7z"/>',
+  share: '<circle cx="6" cy="12" r="2.8"/><circle cx="18" cy="5.5" r="2.8"/><circle cx="18" cy="18.5" r="2.8"/><path d="m7.6 11 9-4.6.9 1.7-9 4.6zM8.5 12.4l9 4.6-.9 1.7-9-4.6z"/>',
+  download: '<path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4 3.3 3.3zM4 18h16v2H4z"/>',
+  solo: '<path d="M3 7h18v1.5H3zM3 10.5h18V12H3zM3 14h18v1.5H3zM9 3h2v11.2a3 3 0 1 1-2-2.8z"/>',
   loop: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"/>',
 };
 

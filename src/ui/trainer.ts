@@ -95,49 +95,60 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const createBackend = options.backend ?? (async (context?: AudioContext) => (await import('../audio/tone-backend')).createToneBackend(context));
 
   // ---- Elements -----------------------------------------------------------
+  // The screen keeps only what singers use while rehearsing; opening files,
+  // sharing, downloading and the view choice live in the ⋮ menu.
   const header = el('section', { class: 'score-header' });
+  const titleRow = el('div', { class: 'title-row' });
+  const titleBox = el('div', { class: 'title-box' });
   const title = el('h1', { class: 'score-title' });
   const byline = el('p', { class: 'score-byline' });
+  titleBox.append(title, byline);
+  const menuButton = el('button', { type: 'button', class: 'icon-button menu-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'chorus-menu' });
+  const menu = el('div', { class: 'menu', role: 'menu', id: 'chorus-menu', hidden: '' });
+  const fileInput = el('input', { type: 'file', accept: '.musicxml,.xml,.mxl,.mscz,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml', class: 'visually-hidden', id: 'file-input', tabindex: '-1' });
+  const menuTitle = el('p', { class: 'menu-title' });
+  const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  const openHint = el('span', { class: 'hint menu-hint' });
+  const shareButton = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  const downloadItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  const layoutLabel = el('p', { class: 'menu-heading', id: 'layout-label' });
+  const layoutButtons = el('div', { role: 'group', 'aria-labelledby': 'layout-label', class: 'menu-group' });
+  menu.append(menuTitle, openItem, openHint, shareButton, downloadItem, layoutLabel, layoutButtons);
+  titleRow.append(titleBox, menuButton, menu, fileInput);
   const notice = el('p', { class: 'notice' });
-  const openRow = el('div', { class: 'open-row' });
-  const fileInput = el('input', { type: 'file', accept: '.musicxml,.xml,.mxl,.mscz,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml', class: 'visually-hidden', id: 'file-input' });
-  const openLabel = el('label', { for: 'file-input', class: 'button' });
-  const openHint = el('span', { class: 'hint' });
-  const shareButton = el('button', { type: 'button' });
-  openRow.append(fileInput, openLabel, shareButton, openHint);
   const sharePanel = el('div', { class: 'share-panel', hidden: '' });
   const shareMessage = el('p', { 'aria-live': 'polite' });
   const shareField = el('input', { type: 'text', readonly: '', class: 'share-field', hidden: '' });
   const shareNote = el('p', { class: 'hint' });
   sharePanel.append(shareMessage, shareField, shareNote);
   const status = el('p', { class: 'status', role: 'status' });
-  header.append(title, byline, notice, openRow, sharePanel, status);
+  header.append(titleRow, notice, sharePanel, status);
 
   const voiceSection = el('section', { class: 'voice-picker' });
-  const voiceLabel = el('strong', { id: 'voice-label' });
+  const voiceLabel = el('span', { id: 'voice-label', class: 'visually-hidden' });
   const voiceButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'voice-label' });
-  const voiceHint = el('p', { class: 'hint' });
-  const onlyMineLabel = el('label', { class: 'check' });
-  const onlyMineBox = el('input', { type: 'checkbox' });
-  const onlyMineText = el('span');
-  onlyMineLabel.append(onlyMineBox, onlyMineText);
-  voiceSection.append(voiceLabel, voiceButtons, voiceHint, onlyMineLabel);
+  const onlyMineButton = el('button', { type: 'button', class: 'chip toggle only-mine', 'aria-pressed': 'false' });
+  voiceSection.append(voiceLabel, voiceButtons, onlyMineButton);
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });
-  const layoutRow = el('div', { class: 'layout-row' });
-  const layoutLabel = el('span', { class: 'hint', id: 'layout-label' });
-  const layoutButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'layout-label' });
-  layoutRow.append(layoutLabel, layoutButtons);
   // The frame holds the score and, in flow layout, the fixed playhead line.
   const sheetFrame = el('div', { class: 'sheet-frame' });
   const sheet = el('div', { class: 'sheet' });
   const playhead = el('div', { class: 'playhead', 'aria-hidden': 'true' });
   sheetFrame.append(sheet, playhead);
-  notation.append(layoutRow, notationStatus, sheetFrame);
+  notation.append(notationStatus, sheetFrame);
 
-  const practice = el('section', { class: 'panel practice' });
-  const practiceTitle = el('h2');
+  // Rehearsal settings (tempo, passage, voice volumes) open in a sheet above
+  // the transport bar from its settings button.
+  const settingsSheet = el('section', { class: 'settings-sheet', id: 'settings-sheet', hidden: '', 'aria-labelledby': 'settings-title' });
+  const settingsHead = el('div', { class: 'settings-head' });
+  const settingsTitle = el('h2', { id: 'settings-title' });
+  const settingsClose = el('button', { type: 'button', class: 'icon-button' });
+  settingsHead.append(settingsTitle, settingsClose);
+
+  const practice = el('div', { class: 'practice' });
+  const practiceTitle = el('h3');
   const tempoRow = el('div', { class: 'row' });
   const tempoLabel = el('label', { for: 'tempo' });
   const tempoValue = el('output', { for: 'tempo', class: 'value' });
@@ -159,29 +170,30 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const loopStatus = el('p', { class: 'hint', 'aria-live': 'polite' });
   practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, loopLabel, loopRow, loopStatus);
 
-  const mixer = el('section', { class: 'panel mixer' });
-  const mixerTitle = el('h2');
+  const mixer = el('div', { class: 'mixer' });
+  const mixerTitle = el('h3');
   const mixerRows = el('div', { class: 'mixer-rows' });
   const soundNote = el('p', { class: 'hint' });
   mixer.append(mixerTitle, mixerRows, soundNote);
+  settingsSheet.append(settingsHead, practice, mixer);
 
   // Fixed bar at the bottom of the screen with the controls used while singing.
   const bar = el('section', { class: 'transport-bar' });
   const seekRow = el('div', { class: 'seek-row' });
   const seek = el('input', { type: 'range', min: '0', max: '0', step: '10', value: '0', class: 'seek' });
   const position = el('output', { class: 'position' });
-  seekRow.append(seek, position);
   const measureLabel = el('span', { class: 'measure-label' });
   const info = el('div', { class: 'bar-info' });
   info.append(measureLabel, position);
-  seekRow.replaceChildren(seek, info);
+  seekRow.append(seek, info);
   const buttons = el('div', { class: 'transport' });
   const stopButton = el('button', { type: 'button', class: 'icon-button' });
   const prevButton = el('button', { type: 'button', class: 'icon-button' });
   const playButton = el('button', { class: 'play icon-button', type: 'button' });
   const nextButton = el('button', { type: 'button', class: 'icon-button' });
   const loopQuick = el('button', { type: 'button', class: 'toggle icon-button', 'aria-pressed': 'false' });
-  buttons.append(stopButton, prevButton, playButton, nextButton, loopQuick);
+  const settingsButton = el('button', { type: 'button', class: 'toggle icon-button', 'aria-pressed': 'false', 'aria-controls': 'settings-sheet' });
+  buttons.append(stopButton, prevButton, playButton, nextButton, loopQuick, settingsButton);
   bar.append(seekRow, buttons);
 
   // Diagnostics for testing on a phone: ?debug=fps shows frame rate, the
@@ -189,7 +201,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // while playing, measured over the last second.
   const debugFps = new URLSearchParams(options.search).get('debug') === 'fps';
   const fpsBox = el('div', { class: 'fps-box', 'aria-hidden': 'true' });
-  root.replaceChildren(header, voiceSection, notation, practice, mixer, bar, ...(debugFps ? [fpsBox] : []));
+  root.replaceChildren(header, voiceSection, notation, settingsSheet, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -281,9 +293,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         return button;
       }),
     );
-    onlyMineText.textContent = t('voice.onlyMine');
-    onlyMineBox.checked = state.onlyMine;
-    onlyMineBox.disabled = state.voice === null;
+    setIcon(onlyMineButton, 'solo', t('voice.onlyMine'));
+    onlyMineButton.append(el('span', {}, t('voice.onlyMineShort')));
+    delete onlyMineButton.dataset.icon; // text appended after the icon: rebuild next time
+    onlyMineButton.setAttribute('aria-pressed', String(state.onlyMine));
+    onlyMineButton.disabled = state.voice === null;
   }
 
   function renderLayout(): void {
@@ -291,8 +305,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const choices: NotationLayout[] = ['flow', 'page'];
     layoutButtons.replaceChildren(
       ...choices.map((layout) => {
-        const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.layout === layout) }, t(`layout.${layout}`));
-        button.addEventListener('click', () => void setLayout(layout));
+        const button = el('button', { type: 'button', role: 'menuitemradio', class: 'menu-item', 'aria-checked': String(state.layout === layout) }, t(`layout.${layout}`));
+        button.addEventListener('click', () => {
+          closeMenu();
+          void setLayout(layout);
+        });
         return button;
       }),
     );
@@ -307,7 +324,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     notationStatus.textContent = t('notation.loading');
     await state.view.setLayout(layout);
     state.view.emphasizePart(state.voice);
-    notationStatus.textContent = t('notation.tapHint');
+    notationStatus.textContent = '';
     lastMeasure = -1;
     renderHighlight();
   }
@@ -354,7 +371,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
     loopFrom.value = String(state.loop.from);
     loopTo.value = String(state.loop.to);
-    practice.hidden = !state.score;
+
   }
 
   /** Icon button: the label is read by screen readers and shown on hover. */
@@ -365,6 +382,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
     button.setAttribute('aria-label', label);
     button.title = label;
+  }
+
+  /** Menu entry: icon plus its visible label. */
+  function menuItem(button: HTMLButtonElement, icon: IconName, label: string): void {
+    button.innerHTML = iconSvg(icon);
+    button.append(el('span', {}, label));
   }
 
   function renderTransport(): void {
@@ -380,6 +403,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setIcon(nextButton, 'next', t('player.nextMeasure'));
     nextButton.disabled = !state.timeline;
     setIcon(loopQuick, 'loop', t('loop.toggle'));
+    setIcon(settingsButton, 'settings', t('settings.label'));
+    settingsButton.setAttribute('aria-pressed', String(!settingsSheet.hidden));
+    settingsButton.setAttribute('aria-expanded', String(!settingsSheet.hidden));
     loopQuick.setAttribute('aria-pressed', String(state.loop.on));
     loopQuick.disabled = !state.timeline;
     seek.setAttribute('aria-label', t('seek.label'));
@@ -425,16 +451,21 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
     notice.textContent = state.isDemo ? t('score.demoNotice') : state.fromLink ? t('share.fromLink') : '';
     notice.hidden = !state.isDemo && !state.fromLink;
-    openLabel.textContent = t('open.button');
-    shareButton.textContent = t('share.button');
+    setIcon(menuButton, 'more', t('menu.label'));
+    menuTitle.textContent = t('menu.label');
+    menu.setAttribute('aria-label', t('menu.label'));
+    menuItem(openItem, 'folder', t('open.button'));
+    menuItem(shareButton, 'share', t('share.button'));
     shareButton.disabled = !state.xml;
+    menuItem(downloadItem, 'download', t('menu.download'));
+    downloadItem.disabled = !state.xml;
     shareNote.textContent = t('share.note');
     openHint.textContent = t('open.hint');
     voiceLabel.textContent = t('voice.label');
-    voiceHint.textContent = t('voice.hint');
+    settingsTitle.textContent = t('settings.label');
+    setIcon(settingsClose, 'close', t('settings.close'));
     mixerTitle.textContent = t('mixer.title');
     soundNote.textContent = t('player.soundNote');
-    mixer.hidden = !state.score;
     renderLayout();
     renderVoices();
     renderPractice();
@@ -611,9 +642,63 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     state.seeking = false;
     seekTo(Number(seek.value));
   });
-  onlyMineBox.addEventListener('change', () => {
-    state.onlyMine = onlyMineBox.checked;
+  onlyMineButton.addEventListener('click', () => {
+    state.onlyMine = !state.onlyMine;
     applyPartView();
+    renderVoices();
+  });
+
+  // ⋮ menu: opens below its button; closes on choice, outside tap or Escape.
+  function openMenu(): void {
+    menu.hidden = false;
+    menuButton.setAttribute('aria-expanded', 'true');
+    menu.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
+  }
+  function closeMenu(): void {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menuButton.setAttribute('aria-expanded', 'false');
+  }
+  menuButton.addEventListener('click', () => (menu.hidden ? openMenu() : closeMenu()));
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.hidden && !menu.contains(event.target as Node) && !menuButton.contains(event.target as Node)) closeMenu();
+  });
+  menu.addEventListener('keydown', (event) => {
+    const items = [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])')];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === 'Escape') {
+      closeMenu();
+      menuButton.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(i + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    }
+  });
+  openItem.addEventListener('click', () => {
+    closeMenu();
+    fileInput.click();
+  });
+  downloadItem.addEventListener('click', () => {
+    closeMenu();
+    if (!state.xml) return;
+    const url = URL.createObjectURL(new Blob([state.xml], { type: 'application/vnd.recordare.musicxml+xml' }));
+    const link = el('a', { href: url, download: `${(state.score?.title || 'chorus').replace(/[\\/:*?"<>|]+/g, '_')}.musicxml` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // Rehearsal settings sheet.
+  function toggleSettings(open = settingsSheet.hidden): void {
+    settingsSheet.hidden = !open;
+    renderTransport();
+    if (open) settingsClose.focus();
+  }
+  settingsButton.addEventListener('click', () => toggleSettings());
+  settingsClose.addEventListener('click', () => {
+    toggleSettings(false);
+    settingsButton.focus();
   });
   tempoInput.addEventListener('input', () => setTempo(Number(tempoInput.value)));
   tempoReset.addEventListener('click', () => setTempo(100));
@@ -689,7 +774,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       shareField.select();
     }
   }
-  shareButton.addEventListener('click', () => void share());
+  shareButton.addEventListener('click', () => {
+    closeMenu();
+    void share();
+  });
 
   // ---- Loading ------------------------------------------------------------
   async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean }): Promise<void> {
@@ -748,7 +836,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       await state.view.load(xml, score, state.layout, state.timeline);
       state.view.emphasizePart(state.voice);
       state.view.showOnlyPart(state.onlyMine ? state.voice : null);
-      notationStatus.textContent = t('notation.tapHint');
+      notationStatus.textContent = '';
     } catch (error) {
       console.error(error);
       notationStatus.textContent = t('notation.error');
@@ -789,7 +877,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   return {
     refresh: () => {
       renderStatic();
-      if (state.view) notationStatus.textContent = t('notation.tapHint');
+      if (state.view) notationStatus.textContent = '';
     },
   };
 }
