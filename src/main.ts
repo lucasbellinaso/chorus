@@ -53,7 +53,15 @@ function init(): void {
 
   const app = document.querySelector<HTMLElement>('#app');
   if (app) {
+    // The header holds the score title and the ⋮ menu; the language choice,
+    // the preview notice and the licence links move into that menu so the
+    // score gets the height of the screen.
+    const extras = ['#lang-label', '#preview-banner', '#app-footer']
+      .map((selector) => document.querySelector<HTMLElement>(selector))
+      .filter((node): node is HTMLElement => node !== null);
     trainer = mountTrainer(app, {
+      headerSlot: document.querySelector<HTMLElement>('#header-slot') ?? undefined,
+      menuExtras: extras,
       search: location.search,
       hash: location.hash,
       onAddressChange: (search, hash) => history.replaceState(null, '', `${location.pathname}${search}${hash}`),

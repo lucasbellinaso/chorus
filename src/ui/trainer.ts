@@ -81,6 +81,10 @@ export interface TrainerOptions {
   backend?: (context?: AudioContext) => Promise<AudioBackend>;
   /** Called with the new query string and fragment when they should change. */
   onAddressChange?: (search: string, hash: string) => void;
+  /** Place in the page header for the score title and the ⋮ menu button. */
+  headerSlot?: HTMLElement;
+  /** Page parts moved to the end of the ⋮ menu (language, notices). */
+  menuExtras?: HTMLElement[];
 }
 
 export function mountTrainer(root: HTMLElement, options: TrainerOptions): Trainer {
@@ -109,41 +113,48 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // sharing, downloading and the view choice live in the ⋮ menu.
   const header = el('section', { class: 'score-header' });
   const titleRow = el('div', { class: 'title-row' });
-  const titleBox = el('div', { class: 'title-box' });
   const title = el('h1', { class: 'score-title' });
-  const byline = el('p', { class: 'score-byline' });
-  titleBox.append(title, byline);
   const menuButton = el('button', { type: 'button', class: 'icon-button menu-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'chorus-menu' });
   const menu = el('div', { class: 'menu', role: 'menu', id: 'chorus-menu', hidden: '' });
   const fileInput = el('input', { type: 'file', accept: '.musicxml,.xml,.mxl,.mscz,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml', class: 'visually-hidden', id: 'file-input', tabindex: '-1' });
-  const menuTitle = el('p', { class: 'menu-title' });
+  // Top of the menu: the score's full title, composer and where it came from.
+  const menuScore = el('div', { class: 'menu-score' });
+  const menuScoreTitle = el('p', { class: 'menu-score-title' });
+  const byline = el('p', { class: 'score-byline' });
+  const notice = el('p', { class: 'notice' });
+  menuScore.append(menuScoreTitle, byline, notice);
+  const menuTitle = el('p', { class: 'menu-heading menu-title' });
   const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   const openHint = el('span', { class: 'hint menu-hint' });
   const shareButton = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   const downloadItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   const layoutLabel = el('p', { class: 'menu-heading', id: 'layout-label' });
   const layoutButtons = el('div', { role: 'group', 'aria-labelledby': 'layout-label', class: 'menu-group' });
-  menu.append(menuTitle, openItem, openHint, shareButton, downloadItem, layoutLabel, layoutButtons);
-  titleRow.append(titleBox, menuButton, menu, fileInput);
-  const notice = el('p', { class: 'notice' });
+  const menuExtras = el('div', { class: 'menu-extras' });
+  menuExtras.append(...(options.menuExtras ?? []));
+  menu.append(menuScore, menuTitle, openItem, openHint, shareButton, downloadItem, layoutLabel, layoutButtons, menuExtras);
+  if (options.headerSlot) options.headerSlot.append(title, menuButton, menu, fileInput);
+  else titleRow.append(title, menuButton, menu, fileInput);
   const sharePanel = el('div', { class: 'share-panel', hidden: '' });
   const shareMessage = el('p', { 'aria-live': 'polite' });
   const shareField = el('input', { type: 'text', readonly: '', class: 'share-field', hidden: '' });
   const shareNote = el('p', { class: 'hint' });
   sharePanel.append(shareMessage, shareField, shareNote);
   const status = el('p', { class: 'status', role: 'status' });
-  header.append(titleRow, notice, sharePanel, status);
+  header.append(...(options.headerSlot ? [] : [titleRow]), sharePanel, status);
 
+  // Voice buttons with full names in a compact grid; beside them, the
+  // individual-part view and the PDF of the chosen voices.
   const voiceSection = el('section', { class: 'voice-picker' });
   const voiceLabel = el('span', { id: 'voice-label', class: 'visually-hidden' });
   const voiceButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'voice-label' });
   const onlyMineButton = el('button', { type: 'button', class: 'chip toggle only-mine', 'aria-pressed': 'false' });
   const pdfButton = el('button', { type: 'button', class: 'chip pdf-button' });
   const instrumentsButton = el('button', { type: 'button', class: 'chip toggle instruments-button', 'aria-pressed': 'true', hidden: '' });
-  // Voice chips scroll sideways; the PDF button stays in view at the end.
-  const voiceScroll = el('div', { class: 'voice-scroll' });
-  voiceScroll.append(voiceButtons, instrumentsButton, onlyMineButton);
-  voiceSection.append(voiceLabel, voiceScroll, pdfButton);
+  const voiceTools = el('div', { class: 'voice-tools' });
+  voiceTools.append(onlyMineButton, pdfButton);
+  voiceButtons.append(instrumentsButton);
+  voiceSection.append(voiceLabel, voiceButtons, voiceTools);
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });
@@ -226,7 +237,37 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
   setBarHeight();
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(setBarHeight).observe(bar);
+  // The score box takes the height left between its top and the bar, so the
+  // page itself does not scroll; in flow layout the score is then zoomed so
+  // every shown staff fits that height.
+  let sheetMax = 0;
+  let refitTimer = 0;
+  function fitSheet(): void {
+    const top = sheet.getBoundingClientRect().top + window.scrollY;
+    const available = Math.max(100, Math.floor(window.innerHeight - top - bar.offsetHeight - 8));
+    if (Math.abs(available - sheetMax) < 2) return;
+    const before = sheetMax;
+    sheetMax = available;
+    sheet.style.setProperty('--sheet-max', `${available}px`);
+    if (before && state.view && state.layout === 'flow' && Math.abs(available - before) > 24) {
+      window.clearTimeout(refitTimer);
+      refitTimer = window.setTimeout(() => {
+        state.view?.render();
+        lastMeasure = -1;
+        renderHighlight();
+      }, 150);
+    }
+  }
+  const onLayoutChange = () => {
+    setBarHeight();
+    fitSheet();
+  };
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(onLayoutChange);
+    for (const node of [bar, header, voiceSection, notationStatus, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
+  }
+  window.addEventListener('resize', onLayoutChange);
+  fitSheet();
 
   // ---- Mix and voice ------------------------------------------------------
   function getMix(partId: string): PartMix {
@@ -349,14 +390,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         button.addEventListener('click', () => selectVoice(choice.id));
         return button;
       }),
+      instrumentsButton,
     );
     setIcon(onlyMineButton, 'solo', t('voice.onlyMine'));
-    onlyMineButton.append(el('span', {}, state.voices.length > 1 ? t('voice.onlyMinePlural') : t('voice.onlyMineShort')));
+    onlyMineButton.append(el('span', { class: 'tool-label' }, state.voices.length > 1 ? t('voice.onlyMineToolPlural') : t('voice.onlyMineTool')));
     delete onlyMineButton.dataset.icon; // text appended after the icon: rebuild next time
     onlyMineButton.setAttribute('aria-pressed', String(state.onlyMine));
     onlyMineButton.disabled = state.voices.length === 0;
     pdfButton.innerHTML = iconSvg('pdf');
-    pdfButton.append(el('span', {}, t('pdf.button')));
+    pdfButton.append(el('span', { class: 'tool-label' }, t('pdf.button')));
     pdfButton.setAttribute('aria-label', t('pdf.label'));
     pdfButton.title = t('pdf.label');
     pdfButton.disabled = !state.xml || makingPdf;
@@ -541,12 +583,14 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function renderStatic(): void {
     shownPosition = shownMeasure = ''; // texts may be in a new language
     title.textContent = state.score?.title || (state.score ? '' : t('score.loading'));
+    menuScoreTitle.textContent = state.score?.title ?? '';
+    menuScore.hidden = !state.score;
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
     notice.textContent = state.isDemo ? t('score.demoNotice') : state.fromLink ? t('share.fromLink') : '';
     notice.hidden = !state.isDemo && !state.fromLink;
-    setIcon(menuButton, 'more', t('menu.label'));
+    setIcon(menuButton, 'more', t('menu.button'));
     menuTitle.textContent = t('menu.label');
-    menu.setAttribute('aria-label', t('menu.label'));
+    menu.setAttribute('aria-label', t('menu.button'));
     menuItem(openItem, 'folder', t('open.button'));
     menuItem(shareButton, 'share', t('share.button'));
     shareButton.disabled = !state.xml;
@@ -988,6 +1032,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         state.view = new NotationView(sheet);
         state.view.setFollowerSettings(followerFromQuery(options.search));
       }
+      fitSheet();
       await state.view.load(xml, score, state.layout, state.timeline);
       state.view.emphasizePart(emphasized());
       state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
