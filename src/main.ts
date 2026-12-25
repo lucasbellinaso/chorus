@@ -1,0 +1,51 @@
+import './ui/styles.css';
+import { LOCALES, LOCALE_NAMES, applyTranslations, detectLocale, isLocale, setLocale, t, type Locale } from './i18n';
+
+const LOCALE_STORAGE_KEY = 'chorus.locale';
+
+function readStoredLocale(): string | null {
+  try {
+    return localStorage.getItem(LOCALE_STORAGE_KEY);
+  } catch {
+    return null; // storage may be blocked (private mode, embedded views)
+  }
+}
+
+function storeLocale(locale: Locale): void {
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    /* ignore */
+  }
+}
+
+function render(locale: Locale): void {
+  setLocale(locale);
+  document.documentElement.lang = locale === 'pt' ? 'pt-BR' : locale;
+  document.title = `${t('app.title')} · ${t('app.tagline')}`;
+  applyTranslations(document);
+}
+
+function init(): void {
+  const params = new URLSearchParams(location.search);
+  const locale = detectLocale([params.get('lang'), readStoredLocale()], navigator.languages ?? [navigator.language]);
+
+  const select = document.querySelector<HTMLSelectElement>('#lang-select');
+  if (select) {
+    for (const code of LOCALES) {
+      const option = document.createElement('option');
+      option.value = code;
+      option.textContent = LOCALE_NAMES[code];
+      select.append(option);
+    }
+    select.value = locale;
+    select.addEventListener('change', () => {
+      if (!isLocale(select.value)) return;
+      storeLocale(select.value);
+      render(select.value);
+    });
+  }
+  render(locale);
+}
+
+init();

@@ -20,7 +20,21 @@ Prioritize mobile-friendly SATB playback and Flow Mode, using William Byrd's *Av
 Free and open source; mobile-first; static GitHub Pages hosting; no mandatory accounts or backend; progressive offline support; Portuguese, English and Spanish.
 
 ## Status
-Stage 0 (research and planning) is under way; the maintainer authorized starting work on 2026-12-25. See the [Stage 0 research report](docs/RESEARCH-STAGE0.md). No features are currently claimed to be implemented; `prototype/index.html` is a visual mock-up without sound.
+Stage 0 (research and planning) is complete; see the [Stage 0 research report](docs/RESEARCH-STAGE0.md). Stage 1 (Trainer MVP) started on 2026-12-25 and is being built in small pull requests. No rehearsal feature is claimed to work yet; `prototype/index.html` is a visual mock-up without sound.
+
+## Development
+Requires Node.js 20 or later.
+
+```sh
+npm ci          # install the pinned development tools
+npm run dev     # local server with hot reload
+npm test        # automated tests (Vitest)
+npm run build   # type check and static build into dist/
+```
+
+The build uses relative paths, so `dist/` can be served from GitHub Pages under `/chorus/` or from any static folder. Pushes to `main` deploy through `.github/workflows/pages.yml` once Pages is set to deploy from GitHub Actions in the repository settings.
+
+Source layout: `src/i18n` holds every user-visible string in Portuguese, English and Spanish; `src/ui` holds the page. Later Stage 1 PRs add the importer, canonical model, playback timeline, audio and notation as separate folders, as described in [architecture](docs/ARCHITECTURE.md).
 
 See [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), [licensing](docs/LICENSING.md) and [agent guidelines](AGENTS.md).
 

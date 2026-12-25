@@ -1,9 +1,9 @@
 # Proposed architecture
 
-Status: preliminary design; no implementation or dependency selection approved. Stage 0 proposals are in [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
+Status: Stage 1 in progress. Approved on 2026-12-25: OpenSheetMusicDisplay for notation (Verovio as fallback) and Tone.js for playback. Stage 0 findings are in [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
 
 ## Deployment
-Static HTML/CSS/JavaScript or compiled TypeScript on GitHub Pages. PWA manifest and service worker for explicitly cached scores and assets. No mandatory backend. Use relative paths compatible with repository-based hosting. Keep offline behavior and cache updates testable.
+TypeScript built with Vite into static files on GitHub Pages (`base: './'`), tested with Vitest. These are development tools only; nothing from them is required at run time beyond the bundled code. PWA manifest and service worker for explicitly cached scores and assets. No mandatory backend. Use relative paths compatible with repository-based hosting. Keep offline behavior and cache updates testable.
 
 ## Layers
 1. Import adapters: MusicXML first, from bundled scores or from a file the user opens on their device (read locally, never uploaded); compressed MusicXML next; MSCZ proposed through on-demand conversion to MusicXML with webmscore (see RESEARCH-STAGE0.md), native MSCX/MSCZ later after format review.

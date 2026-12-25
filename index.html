@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#18364c" />
+    <title>Chorus</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-name" data-i18n="app.title">Chorus</span>
+        <span class="brand-tagline" data-i18n="app.tagline"></span>
+      </div>
+      <label class="lang">
+        <span class="visually-hidden" data-i18n="app.language"></span>
+        <select id="lang-select" data-i18n-aria-label="app.language"></select>
+      </label>
+    </header>
+    <main id="app">
+      <p class="notice" data-i18n="app.status.preview"></p>
+    </main>
+    <footer class="app-footer"><small data-i18n="app.footer.license"></small></footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
