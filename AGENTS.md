@@ -9,5 +9,5 @@
 - Use a shared musical timeline; never rely on UI animation timers for audio scheduling.
 - Review dependency licenses and upstream notices before copying code or assets. Never assume a public-domain composition makes every edition or recording public domain.
 - Prefer small reviewable PRs, deterministic fixtures and automated tests. Document assumptions and limitations. Do not claim untested features work.
-- Avoid unnecessary dependencies, tracking, secrets and network services. Microphone processing should be local and opt-in.
+- Avoid unnecessary dependencies, tracking, secrets and network services. Do not add microphone pitch detection or synthesized singing voices: the maintainer ruled them out on 2026-12-25.
 - Update architecture and roadmap when decisions change. Obtain maintainer approval for major scope or architecture changes.

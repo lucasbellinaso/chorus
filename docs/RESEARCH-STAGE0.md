@@ -171,7 +171,7 @@ The maintainer's list (2026-12-25) was checked against npm package metadata and 
 | Verovio | LGPL v3 | LGPL-3.0-only (6.5.0) | Correct. |
 | MuseScore Studio | GPL v3 | GPL version 3 only, with a font exception | Correct; not "or later". |
 | abcjs | MIT | MIT (6.7.3) | Correct; reads ABC, not MusicXML. |
-| Smoosic | MIT | MIT (npm 2.0.7, repository LICENSE.md) | Correct. The npm package is 96.9 MB unpacked; usable as a reference for the Stage 5 editor. |
+| Smoosic | MIT | MIT (npm 2.0.7, repository LICENSE.md) | Correct. The npm package is 96.9 MB unpacked; usable as a reference for the Stage 4 editor. |
 | Tone.js | MIT | MIT (15.1.22) | Correct. |
 | FluidSynth | LGPL | LGPL-2.1 | Correct; compatible with GPLv3. |
 | js-synthesizer | BSD-3-Clause + dependencies | BSD-3-Clause; bundles FluidSynth (LGPL-2.1) | Correct. |
@@ -192,12 +192,12 @@ The maintainer's list (2026-12-25) was checked against npm package metadata and 
 | Workbox | MIT | MIT (`workbox-window` 7.4.1) | Correct. |
 | Dexie.js | Apache 2.0 | Apache-2.0 (4.4.7) | Correct. |
 
-## Later stages: pitch feedback and singing synthesis
+## Pitch feedback and singing synthesis (out of scope)
 
-Recorded for Stage 4 (vocal training) and Stage 5 (singing synthesis); not part of Stage 1.
+On 2026-12-25 the maintainer removed both from the plan, because they risk working poorly and annoying singers. The notes below are kept as a record of what was checked; they are not a plan.
 
-- **Pitch feedback (Stage 4):** start with **Pitchy** (MIT, 33 KB unpacked), which estimates the fundamental frequency in JavaScript. The error in cents is e = 1200 · log2(f_sung / f_target), shown as above or below the target note. Microphone audio stays on the device and is opt-in. CREPE (neural, MIT) and Basic Pitch (Apache-2.0, audio to notes) are heavier options if Pitchy is not robust enough for choral voices.
-- **Singing synthesis (Stage 5):** OpenUtau (MIT) and DiffSinger (MIT code), possibly run with ONNX Runtime Web (MIT). Prefer rendering the four voices ahead of time and storing the audio with the score, so phones do not run the models. Every voice bank and model needs its own license check, separate from the code.
+- **Pitch feedback (formerly Stage 4):** start with **Pitchy** (MIT, 33 KB unpacked), which estimates the fundamental frequency in JavaScript. The error in cents is e = 1200 · log2(f_sung / f_target), shown as above or below the target note. Microphone audio stays on the device and is opt-in. CREPE (neural, MIT) and Basic Pitch (Apache-2.0, audio to notes) are heavier options if Pitchy is not robust enough for choral voices.
+- **Singing synthesis (formerly Stage 5):** OpenUtau (MIT) and DiffSinger (MIT code), possibly run with ONNX Runtime Web (MIT). Prefer rendering the four voices ahead of time and storing the audio with the score, so phones do not run the models. Every voice bank and model needs its own license check, separate from the code.
 
 ## Proposed canonical score model
 
