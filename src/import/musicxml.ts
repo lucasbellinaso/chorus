@@ -6,6 +6,7 @@
 // followed. Uses the browser's DOMParser (jsdom in tests).
 import { ZERO, add, compare, max, rat, type Rational } from '../model/rational';
 import { classifyParts } from '../model/parts';
+import { applyDynamics, levelGain, percentGain, type DynamicMark, type NoteDynamics } from './dynamics';
 import type {
   Ending,
   ImportWarning,
@@ -88,6 +89,29 @@ export function inferVoiceRole(name: string, abbreviation = ''): VoiceRole {
 interface PendingEvent {
   event: Omit<ScoreEvent, 'start'>;
   offset: Rational;
+  /** Accent and the note's own dynamics attribute, applied after import. */
+  dynamics?: NoteDynamics;
+}
+
+/** A loudness mark at a position inside its measure, in whole notes. */
+type PendingMark = DistributiveOmit<DynamicMark, 'partId' | 'at'> & { offset: Rational };
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** sf, sfz and the like: a louder attack on the next note. */
+const BOOSTS: Record<string, number> = { sf: 1.3, sfz: 1.3, sffz: 1.4, fz: 1.3, rf: 1.2, rfz: 1.2, sfzp: 1.3 };
+
+/** Loudness marks inside a <dynamics> element (p, ff, sfz, fp…). */
+function readDynamics(el: Element, offset: Rational): PendingMark[] {
+  const marks: PendingMark[] = [];
+  for (const mark of Array.from(el.children)) {
+    const name = mark.localName;
+    const level = levelGain(name);
+    if (level !== undefined) marks.push({ offset, kind: 'level', gain: level });
+    else if (name === 'fp') marks.push({ offset, kind: 'attack', gain: levelGain('f')!, after: levelGain('p')! });
+    else if (name === 'sfp' || name === 'sfpp') marks.push({ offset, kind: 'attack', gain: levelGain('f')! * 1.2, after: levelGain(name === 'sfp' ? 'p' : 'pp')! });
+    else if (BOOSTS[name]) marks.push({ offset, kind: 'boost', gain: BOOSTS[name]! });
+  }
+  return marks;
 }
 
 interface PartMeasure {
@@ -99,6 +123,7 @@ interface PartMeasure {
   repeatEnd?: { times: number };
   ending?: Ending;
   tempos: Array<{ offset: Rational; bpm: number }>;
+  marks: PendingMark[];
   events: PendingEvent[];
   hasNotes: boolean;
 }
@@ -133,6 +158,7 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
       length: ZERO,
       repeatStart: false,
       tempos: [],
+      marks: [],
       events: [],
       hasNotes: false,
     };
@@ -178,12 +204,33 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
         }
         case 'direction': {
           const offset = num(el, 'offset', 0);
-          addTempo(child(el, 'sound'), cursor + offset);
+          const sound = child(el, 'sound');
+          addTempo(sound, cursor + offset);
+          const at = toWhole(Math.max(0, cursor + offset));
+          const before = pm.marks.length;
+          for (const type of children(el, 'direction-type')) {
+            const dynamics = child(type, 'dynamics');
+            if (dynamics) pm.marks.push(...readDynamics(dynamics, at));
+            for (const wedge of children(type, 'wedge')) {
+              const kind = wedge.getAttribute('type');
+              if (kind === 'crescendo' || kind === 'diminuendo' || kind === 'stop') {
+                pm.marks.push({ offset: at, kind: 'wedge', type: kind, number: wedge.getAttribute('number') ?? '1' });
+              }
+            }
+          }
+          // A playback level with no written mark, as <sound dynamics="…">.
+          const percent = Number.parseFloat(sound?.getAttribute('dynamics') ?? '');
+          if (Number.isFinite(percent) && percent >= 0 && !pm.marks.slice(before).some((m) => m.kind === 'level' || m.kind === 'attack')) {
+            pm.marks.push({ offset: at, kind: 'level', gain: percentGain(percent) });
+          }
           break;
         }
-        case 'sound':
+        case 'sound': {
           addTempo(el, cursor);
+          const percent = Number.parseFloat(el.getAttribute('dynamics') ?? '');
+          if (Number.isFinite(percent) && percent >= 0) pm.marks.push({ offset: toWhole(cursor), kind: 'level', gain: percentGain(percent) });
           break;
+        }
         case 'backup':
           cursor = Math.max(0, cursor - num(el, 'duration', 0));
           break;
@@ -255,7 +302,25 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
             }
           }
 
+          // Loudness written on the note: <notations><dynamics>, accents and
+          // the note's own dynamics attribute.
+          let accent: number | undefined;
+          for (const notations of children(el, 'notations')) {
+            const dynamics = child(notations, 'dynamics');
+            if (dynamics) pm.marks.push(...readDynamics(dynamics, toWhole(start)));
+            for (const articulations of children(notations, 'articulations')) {
+              if (child(articulations, 'strong-accent')) accent = Math.max(accent ?? 0, 1.25);
+              else if (child(articulations, 'accent')) accent = Math.max(accent ?? 0, 1.15);
+            }
+          }
+          const notePercent = Number.parseFloat(el.getAttribute('dynamics') ?? '');
+          const noteDynamics: NoteDynamics | undefined =
+            accent !== undefined || Number.isFinite(notePercent)
+              ? { ...(accent !== undefined ? { accent } : {}), ...(Number.isFinite(notePercent) ? { override: percentGain(notePercent) } : {}) }
+              : undefined;
+
           if (isChord && lastEvent && pitch && lastEvent.event.voice === voice) {
+            if (noteDynamics) lastEvent.dynamics = { ...noteDynamics, ...lastEvent.dynamics };
             lastEvent.event.pitches.push(pitch);
             lastEvent.event.kind = 'chord';
             break;
@@ -278,6 +343,7 @@ function parsePart(partEl: Element, partId: string, warnings: WarningSet): PartM
             .filter((l) => l.text !== '');
 
           const pending: PendingEvent = {
+            ...(noteDynamics ? { dynamics: noteDynamics } : {}),
             offset: toWhole(start),
             event: {
               id: `${partId}-m${measureIndex}-v${voice}-e${n}`,
@@ -342,6 +408,8 @@ export function parseMusicXml(xml: string): Score {
   const measures: Measure[] = [];
   const events: ScoreEvent[] = [];
   const tempoMap: TempoChange[] = [];
+  const marks: DynamicMark[] = [];
+  const noteDynamics = new Map<string, NoteDynamics>();
   let start = ZERO;
   let timeSignature: TimeSignature = { beats: 4, beatType: 4 };
 
@@ -373,10 +441,18 @@ export function parseMusicXml(xml: string): Score {
     if (ending) measure.ending = ending;
     measures.push(measure);
 
-    for (const m of columns) {
-      for (const { event, offset } of m.events) events.push({ ...event, start: add(start, offset) });
+    columns.forEach((m, column) => {
+      const partId = parts[parsed.findIndex((p) => p[i] === m)]?.id ?? parts[column]!.id;
+      for (const mark of m.marks) {
+        const { offset, ...rest } = mark;
+        marks.push({ ...rest, partId, at: add(start, offset) } as DynamicMark);
+      }
+      for (const { event, offset, dynamics } of m.events) {
+        events.push({ ...event, start: add(start, offset) });
+        if (dynamics) noteDynamics.set(event.id, dynamics);
+      }
       for (const tempo of m.tempos) tempoMap.push({ at: add(start, tempo.offset), bpm: tempo.bpm });
-    }
+    });
     start = add(start, duration);
   }
 
@@ -399,6 +475,7 @@ export function parseMusicXml(xml: string): Score {
     ? children(identification, 'creator').find((c) => c.getAttribute('type') === 'composer')
     : undefined;
 
+  applyDynamics(events, marks, noteDynamics);
   classifyParts(parts, events);
   return {
     title: text(work, 'work-title') || text(root, 'movement-title'),

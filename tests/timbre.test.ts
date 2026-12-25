@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { partSounds } from '../src/audio/timbre';
-import { sampleLevelDb, voiceSound } from '../src/audio/tone-backend';
+import { noteVelocity, sampleLevelDb, voiceSound } from '../src/audio/tone-backend';
 import type { Part } from '../src/model/score';
 
 const part = (id: string, kind: Part['kind'] = 'voice', family?: Part['family']): Part => ({ id, name: id, abbreviation: '', voiceRole: 'other', kind, family });
@@ -46,5 +46,13 @@ describe('sampleLevelDb', () => {
   it('keeps the other levels', () => {
     expect(sampleLevelDb(voice, 'background', 'choir')).toBe(-4);
     expect(sampleLevelDb({ ...voice, kind: 'instrument' } as Part, 'normal', 'piano')).toBe(-6);
+  });
+});
+
+describe('noteVelocity', () => {
+  it('plays mezzo-forte below full velocity so ff is louder, and never above 1', () => {
+    expect(noteVelocity(0.68, 1)).toBe(0.68);
+    expect(noteVelocity(0.68, 1.3)).toBeGreaterThan(0.68);
+    expect(noteVelocity(0.68, 2)).toBe(1);
   });
 });

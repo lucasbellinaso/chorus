@@ -31,8 +31,11 @@ export interface TransportLike {
 }
 
 export interface VoiceLike {
-  /** Starts a note at audio time `time` lasting `durationSec` real seconds. */
-  trigger(midi: number, durationSec: number, time: number): void;
+  /**
+   * Starts a note at audio time `time` lasting `durationSec` real seconds;
+   * `gain` is its loudness from the score's marks (1 = mezzo-forte).
+   */
+  trigger(midi: number, durationSec: number, time: number, gain?: number): void;
   releaseAll(): void;
   setVolumeDb(db: number): void;
   /** Changes the sound (see audio/timbre.ts); optional for simple backends. */
@@ -176,7 +179,7 @@ export class Player {
       const voice = this.voices.get(note.partId);
       if (!voice) continue;
       const scoreSeconds = (note.endMs - note.startMs) / 1000;
-      t.schedule((time) => voice.trigger(note.midi, scoreSeconds / this.tempo, time), `${msToTicks(note.startMs)}i`);
+      t.schedule((time) => voice.trigger(note.midi, scoreSeconds / this.tempo, time, note.gain), `${msToTicks(note.startMs)}i`);
     }
     // Metronome clicks ride on the transport like notes, so they follow the
     // tempo, loops and seeking by themselves.

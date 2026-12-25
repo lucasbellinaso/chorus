@@ -122,6 +122,8 @@ export interface VoiceChoice {
 /** Volume of a chosen voice and of the others while one is highlighted. */
 export const SELECTED_GAIN = 1;
 export const OTHER_GAIN = 0.3;
+/** Instruments with no voice chosen: about 65 % of a voice's volume. */
+export const INSTRUMENT_GAIN = Math.round(DEFAULT_MIX.gain * 0.65 * 100) / 100;
 
 /** The mode in force: none while no voice is chosen. */
 export function activeMode(choice: Pick<VoiceChoice, 'selected' | 'mode'>): VoiceMode {
@@ -144,7 +146,9 @@ export function toggleMode(mode: VoiceMode, tapped: Exclude<VoiceMode, 'none'>):
 }
 
 /**
- * Volume and mute of every part. "highlight" brings the chosen voices
+ * Volume and mute of every part. With no voice chosen the instruments play
+ * softer than the voices (INSTRUMENT_GAIN), so the singing stays on top.
+ * "highlight" brings the chosen voices
  * forward and sets the other voices and the instruments softer, so the
  * chosen voice stands out over the accompaniment. "only"
  * silences the other voices and keeps the instruments at their usual level,
@@ -158,7 +162,8 @@ export function voiceMix(choice: VoiceChoice): Record<string, { gain: number; mu
     if (mode === 'none') out[id] = { gain: DEFAULT_MIX.gain, mute: false };
     else out[id] = { gain: chosen ? SELECTED_GAIN : OTHER_GAIN, mute: mode === 'only' && !chosen };
   }
-  for (const id of choice.instrumentIds) out[id] = { gain: mode === 'highlight' ? OTHER_GAIN : DEFAULT_MIX.gain, mute: !choice.instrumentsOn };
+  const instrumentGain = mode === 'highlight' ? OTHER_GAIN : mode === 'only' ? DEFAULT_MIX.gain : INSTRUMENT_GAIN;
+  for (const id of choice.instrumentIds) out[id] = { gain: instrumentGain, mute: !choice.instrumentsOn };
   return out;
 }
 
