@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
-import { MAX_LINK_LENGTH, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
+import { toLinkBase64, MAX_LINK_LENGTH, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
 
 const satb = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
 const satb32 = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
@@ -10,8 +10,9 @@ const satb32 = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'ut
 describe('score links', () => {
   it('round-trips the fixture to exactly the same score', async () => {
     const payload = await encodeScore(satb);
-    expect(payload.startsWith('s1.')).toBe(true);
-    expect(payload).toMatch(/^s1\.[A-Za-z0-9_-]+$/);
+    expect(payload.startsWith('s2.')).toBe(true);
+    expect(payload).not.toMatch(/[_*~=]/);
+    expect(payload).toMatch(/^s2\.[A-Za-z0-9+/]+$/);
     const xml = await decodeScore(`#${payload}`);
     expect(parseMusicXml(xml)).toEqual(parseMusicXml(satb));
   });
@@ -103,5 +104,31 @@ describe('links for long scores', () => {
   it('names the parts of a partial link after the title', () => {
     expect(shareMessage('Ave Verum', 'Mozart', 'https://x/#s1.Q', 'Ensaie:', 'Soprano e Contralto')).toBe('*Ave Verum* — Soprano e Contralto\nMozart\nEnsaie: https://x/#s1.Q');
     expect(shareMessage('Ave Verum', '', 'L', 'Ensaie:')).toBe('*Ave Verum*\nEnsaie: L');
+  });
+});
+
+describe('links WhatsApp leaves whole', () => {
+  it('have no _, * or ~ anywhere, title included', async () => {
+    const xml = readFileSync(('tests/fixtures/satb-piano-violin.musicxml'), 'utf8');
+    const link = buildScoreLink('https://lucasbellinaso.github.io/chorus/', await encodeScore(xml), '*Baba_Yetu* ~ vozes e solos');
+    expect(link).not.toMatch(/[_*~]/);
+    expect(link.slice(-1)).toMatch(/[A-Za-z0-9+/]/);
+    expect(await decodeScore(new URL(link).hash)).toBe(minifyMusicXml(xml));
+  });
+
+  it('still opens links in the first format, s1 (base64url)', async () => {
+    const xml = readFileSync(('tests/fixtures/satb-synthetic.musicxml'), 'utf8');
+    const s2 = await encodeScore(xml);
+    const s1 = 's1.' + s2.slice(3).replace(/\+/g, '-').replace(/\//g, '_');
+    expect(hasScoreInFragment('#' + s1)).toBe(true);
+    expect(await decodeScore('#' + s1)).toBe(await decodeScore('#' + s2));
+  });
+
+  it('reads + and / sent as %2B and %2F', async () => {
+    const bytes = new Uint8Array([251, 255, 254, 63, 62]);
+    expect(toLinkBase64(bytes)).toMatch(/[+/]/);
+    const xml = readFileSync(('tests/fixtures/satb-synthetic.musicxml'), 'utf8');
+    const s2 = await encodeScore(xml);
+    expect(await decodeScore('#' + s2.replace(/\+/g, '%2B').replace(/\//g, '%2F'))).toBe(await decodeScore('#' + s2));
   });
 });
