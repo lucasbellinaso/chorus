@@ -21,7 +21,7 @@ import {
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind } from './voice-select';
+import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -128,6 +128,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const byline = el('p', { class: 'score-byline' });
   const notice = el('p', { class: 'notice' });
   menuScore.append(menuScoreTitle, byline, notice);
+  // PDF of the chosen voices: beside the voices when upright; with the phone
+  // held sideways the left column has no room for it, so it is here.
+  const pdfItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item menu-sideways-only' });
   const menuTitle = el('p', { class: 'menu-heading menu-title' });
   const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   const openHint = el('span', { class: 'hint menu-hint' });
@@ -146,7 +149,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const layoutButtons = el('div', { role: 'group', 'aria-labelledby': 'layout-label', class: 'menu-group' });
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
-  menu.append(menuScore, menuTitle, openItem, openHint, shareButton, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
+  menu.append(menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
   if (options.headerSlot) options.headerSlot.append(title, menuButton, menu, fileInput);
   else titleRow.append(title, menuButton, menu, fileInput);
   const sharePanel = el('div', { class: 'share-panel', hidden: '' });
@@ -247,18 +250,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   root.replaceChildren(header, voiceSection, notation, settingsSheet, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
-  // A phone held sideways has little height: the transport buttons stand in
-  // a column at the right, and the voices, their controls and the position
-  // share one thin strip at the bottom (see styles.css).
-  const sideQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape) and (max-height: 500px)') : null;
-  const isSideLayout = () => sideQuery?.matches === true;
-  /** Height taken at the bottom of the screen: the bar, or the thin strip when sideways. */
-  const bottomHeight = () => (isSideLayout() ? Math.max(voiceSection.hidden ? 0 : voiceSection.offsetHeight, seekRow.offsetHeight) : bar.offsetHeight);
-  const setBarHeight = () => {
-    const style = document.documentElement.style;
-    style.setProperty('--transport-height', `${bottomHeight()}px`);
-    style.setProperty('--voice-strip', `${voiceSection.hidden ? 0 : voiceSection.offsetWidth}px`);
-  };
+  const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
   setBarHeight();
   // The score box takes the height left between its top and the bar, so the
   // page itself does not scroll; in flow layout the score is then zoomed so
@@ -267,7 +259,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   let refitTimer = 0;
   function fitSheet(): void {
     const top = sheet.getBoundingClientRect().top + window.scrollY;
-    const available = Math.max(100, Math.floor(window.innerHeight - top - bottomHeight() - (isSideLayout() ? 2 : 8)));
+    const available = Math.max(100, Math.floor(window.innerHeight - top - bar.offsetHeight - 8));
     if (Math.abs(available - sheetMax) < 2) return;
     const before = sheetMax;
     sheetMax = available;
@@ -282,12 +274,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
   let lastVoiceWidth = 0;
-  let lastSide = isSideLayout();
   const onLayoutChange = () => {
-    if (isSideLayout() !== lastSide) {
-      lastSide = isSideLayout();
-      fitVoiceNames();
-    }
     setBarHeight();
     if (Math.abs(voiceSection.clientWidth - lastVoiceWidth) > 4) {
       lastVoiceWidth = voiceSection.clientWidth;
@@ -297,10 +284,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   };
   if (typeof ResizeObserver !== 'undefined') {
     const observer = new ResizeObserver(onLayoutChange);
-    for (const node of [bar, seekRow, header, voiceSection, notationStatus, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
+    for (const node of [bar, header, voiceSection, notationStatus, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
   }
   window.addEventListener('resize', onLayoutChange);
-  sideQuery?.addEventListener?.('change', onLayoutChange);
   fitSheet();
 
   // ---- Mix and voice ------------------------------------------------------
@@ -425,6 +411,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const parts = voiceParts();
     voiceSection.hidden = (state.score?.parts.length ?? 0) === 0;
     instrumentsButton.hidden = instrumentIds().length === 0;
+    // Read by the sideways layout (styles.css): the ⋮ menu shares a row with
+    // Instrumentos, and more than four voices take two to a row.
+    document.documentElement.classList.toggle('chorus-instruments', !instrumentsButton.hidden);
+    document.documentElement.classList.toggle('chorus-many-voices', parts.length > 4);
     instrumentsButton.innerHTML = iconSvg('piano');
     instrumentsButton.append(el('span', {}, t('voice.instruments')));
     instrumentsButton.setAttribute('aria-pressed', String(state.instrumentsOn));
@@ -432,14 +422,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     instrumentsButton.setAttribute('aria-label', t('voice.instrumentsLabel'));
     const choices = parts.map((p) => ({ id: p.id, label: displayPartName(p.name, (kind) => t(`voiceName.${kind}`)) }));
     voiceButtons.style.setProperty('--voice-columns', String(voiceColumns(choices.length)));
-    const initials = voiceInitials(parts.map((p, i) => ({ label: choices[i]?.label ?? p.name, kind: voiceKind(p.name) })));
     voiceButtons.replaceChildren(
-      ...choices.map((choice, index) => {
+      ...choices.map((choice) => {
         const pressed = isVoiceOn(state.voices, choice.id);
         const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(pressed), 'aria-label': choice.label }, choice.label);
         button.dataset.name = choice.label;
-        button.dataset.initial = initials[index] ?? choice.label;
-        button.title = choice.label;
         button.addEventListener('click', () => selectVoice(choice.id));
         return button;
       }),
@@ -525,10 +512,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function fitVoiceNames(): void {
     for (const button of voiceButtons.querySelectorAll<HTMLButtonElement>('button[data-name]')) {
       const name = button.dataset.name ?? '';
-      if (isSideLayout()) {
-        button.textContent = button.dataset.initial ?? name;
-        continue;
-      }
       button.textContent = name;
       if (button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = shortPartName(name);
     }
@@ -724,6 +707,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     menuItem(shareButton, 'share', t('share.button'));
     shareButton.disabled = !state.xml;
     menuItem(downloadItem, 'download', t('menu.download'));
+    menuItem(pdfItem, 'pdf', t('pdf.label'));
+    pdfItem.disabled = !state.xml || makingPdf;
     downloadItem.disabled = !state.xml;
     shareNote.textContent = t('share.note');
     openHint.textContent = t('open.hint');
@@ -998,6 +983,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   openItem.addEventListener('click', () => {
     closeMenu();
     fileInput.click();
+  });
+  pdfItem.addEventListener('click', () => {
+    closeMenu();
+    pdfButton.click();
   });
   downloadItem.addEventListener('click', () => {
     closeMenu();
