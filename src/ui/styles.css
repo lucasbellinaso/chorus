@@ -484,3 +484,9 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .about-author { font-weight: 700; font-size: 1.05rem; }
 .about-link { display: flex; align-items: center; min-height: 48px; font-size: 1.05rem; }
 .about-version { margin-top: 12px; }
+
+/* Loading bar: thin, at the very top, over everything; fills, then fades. */
+.loading-bar { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 1000; pointer-events: none; background: rgb(0 0 0 / 0.06); }
+.loading-bar-fill { height: 100%; width: 0; background: var(--go); box-shadow: 0 0 6px var(--go); transition: width 0.25s ease-out; }
+.loading-bar.finished { opacity: 0; transition: opacity 0.4s ease 0.15s; }
+@media (prefers-reduced-motion: reduce) { .loading-bar-fill { transition: none; } }

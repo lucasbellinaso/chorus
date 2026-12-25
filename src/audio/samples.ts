@@ -60,3 +60,56 @@ export function kindsFor(parts: readonly Part[]): SampleKind[] {
   }
   return [...kinds];
 }
+
+/** Address of a sampled note's file, relative to the page. */
+export function sampleFile(kind: SampleKind, midi: number): string {
+  return `samples/${kind}/${noteFileName(midi)}.mp3`;
+}
+
+/** Every file a set of parts needs for notes in low..high (MIDI). */
+export function sampleFilesFor(parts: readonly Part[], low: number, high: number): Array<{ kind: SampleKind; midi: number; file: string }> {
+  return kindsFor(parts).flatMap((kind) => notesToLoad(kind, low, high).map((midi) => ({ kind, midi, file: sampleFile(kind, midi) })));
+}
+
+// Downloads shared by the early fetch (right after a score opens, before
+// anyone presses play) and the audio engine, so each file comes once.
+const downloads = new Map<string, Promise<ArrayBuffer>>();
+
+/**
+ * The bytes of a sample file, downloaded once per visit. A failed download
+ * is forgotten, so the next ask tries again.
+ */
+export function fetchSample(file: string, fetcher: typeof fetch = fetch): Promise<ArrayBuffer> {
+  const url = new URL(file, document.baseURI).toString();
+  let download = downloads.get(url);
+  if (!download) {
+    download = fetcher(url).then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.arrayBuffer();
+    });
+    download.catch(() => downloads.delete(url));
+    downloads.set(url, download);
+  }
+  return download;
+}
+
+/**
+ * Downloads the files, reporting how many are done; never rejects (a file
+ * that fails leaves the voices with their synthesized sound).
+ */
+export async function prefetchSamples(files: readonly string[], onProgress?: (done: number, total: number) => void, fetcher?: typeof fetch): Promise<void> {
+  let done = 0;
+  onProgress?.(0, files.length);
+  await Promise.all(
+    files.map((file) =>
+      fetchSample(file, fetcher)
+        .catch(() => undefined)
+        .then(() => onProgress?.(++done, files.length)),
+    ),
+  );
+}
+
+/** Forgets the downloads (tests). */
+export function clearSampleDownloads(): void {
+  downloads.clear();
+}
