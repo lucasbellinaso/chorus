@@ -72,7 +72,7 @@ select, button {
 .notation { padding: 8px; }
 .sheet { max-height: 60dvh; overflow: auto; -webkit-overflow-scrolling: touch; background: #fff; }
 /* With the page scrolled to the score, the box fills the space above the transport bar. */
-.sheet { max-height: calc(100dvh - var(--transport-height, 120px) - 64px); min-height: 240px; }
+.sheet { max-height: calc(100dvh - var(--transport-height, 120px) - 112px); min-height: 240px; }
 .notation { scroll-margin-top: 4px; }
 .sheet svg { display: block; }
 /* Sounding notes: colour plus a thicker outline, so the cue does not rely on colour alone. */
@@ -80,7 +80,9 @@ select, button {
 .sheet .chorus-active rect { fill: #0b7a46 !important; stroke: #0b7a46 !important; stroke-width: 1.5px; }
 .sheet .chorus-dimmed { opacity: 0.35; }
 @media (orientation: landscape) and (max-height: 500px) {
-  .sheet { max-height: calc(100dvh - var(--transport-height, 70px) - 40px); min-height: 160px; }
+  .sheet { max-height: calc(100dvh - var(--transport-height, 70px) - 64px); min-height: 160px; }
+  .notation > .hint { display: none; } /* every pixel of height goes to the score */
+  .layout-row .chip { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
 }
 .button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid #cbd5df; border-radius: 9px; background: #fff; color: var(--brand); cursor: pointer; }
 .button:focus-within, button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
@@ -135,3 +137,37 @@ body.has-transport-bar { padding-bottom: 120px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); }
 .check input:disabled + span { color: var(--muted); }
+/* Score view switch above the score. */
+.layout-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.layout-row .chips { margin-top: 0; }
+/* Flow layout: the score is one long line that slides under a fixed playhead. */
+.sheet-frame { position: relative; }
+.playhead { display: none; }
+.sheet-frame.flow .playhead {
+  display: block; position: absolute; top: 0; bottom: 0; left: 30%; width: 3px; margin-left: -1px;
+  background: rgba(11, 122, 70, 0.55); pointer-events: none;
+}
+/* Shape cue as well as colour: small triangles at both ends of the line. */
+.sheet-frame.flow .playhead::before, .sheet-frame.flow .playhead::after {
+  content: ''; position: absolute; left: -6px; border: 7px solid transparent;
+}
+.sheet-frame.flow .playhead::before { top: 0; border-top-color: #0b7a46; }
+.sheet-frame.flow .playhead::after { bottom: 0; border-bottom-color: #0b7a46; }
+.sheet.flow { overflow-x: hidden; overflow-y: auto; touch-action: pan-y; }
+.sheet.flow > div { will-change: transform; }
+/* Sounding syllable: bold and coloured. */
+.sheet .chorus-active text, .sheet text.chorus-active { fill: #0b7a46; font-weight: 700; }
+/* Flow layout: notes and syllables that have passed the playhead turn lighter. */
+.sheet .chorus-played { opacity: 0.35; }
+.sheet .chorus-dimmed.chorus-played { opacity: 0.18; }
+.sheet .chorus-active.chorus-played { opacity: 1; } /* a long note still sounding stays strong */
+/* Icon transport buttons: large touch targets, icon in the button's colour. */
+.transport-bar .transport .icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; min-height: 48px; padding: 6px 10px; }
+.transport-bar .transport .play.icon-button { min-width: 84px; }
+.icon-button .icon { display: block; pointer-events: none; }
+.toggle.icon-button[aria-pressed='true'] { text-decoration: none; }
+.play.busy { opacity: 0.6; }
+@media (max-width: 360px) {
+  .transport-bar .transport .icon-button { min-width: 44px; padding: 6px; }
+  .transport-bar .transport .play.icon-button { min-width: 64px; }
+}

@@ -6,7 +6,7 @@ import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
 import { Player, type AudioBackend } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore } from '../import';
-import type { NotationView } from '../notation/osmd-view';
+import type { NotationLayout, NotationView } from '../notation/osmd-view';
 import type { Score } from '../model/score';
 import {
   buildTimeline,
@@ -14,9 +14,11 @@ import {
   eventsAt,
   loopRangeForMeasures,
   measureInstanceAt,
+  stepMeasure,
   type PlaybackTimeline,
 } from '../timeline/timeline';
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment } from '../share/link';
+import { iconSvg, type IconName } from './icons';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -31,6 +33,7 @@ interface State {
   mix: Record<string, PartMix>;
   voice: string | null;
   onlyMine: boolean; // individual-part view: draw only the chosen voice
+  layout: NotationLayout;
   tempo: number; // percent
   loop: { from: number; to: number; on: boolean }; // measure indices
   scorePath?: string; // bundled score path, kept in the address
@@ -79,6 +82,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     mix: {},
     voice: null,
     onlyMine: false,
+    layout: 'flow',
     tempo: initial.tempo ?? 100,
     loop: { from: 0, to: 0, on: false },
     isDemo: !initial.score,
@@ -120,8 +124,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });
+  const layoutRow = el('div', { class: 'layout-row' });
+  const layoutLabel = el('span', { class: 'hint', id: 'layout-label' });
+  const layoutButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'layout-label' });
+  layoutRow.append(layoutLabel, layoutButtons);
+  // The frame holds the score and, in flow layout, the fixed playhead line.
+  const sheetFrame = el('div', { class: 'sheet-frame' });
   const sheet = el('div', { class: 'sheet' });
-  notation.append(notationStatus, sheet);
+  const playhead = el('div', { class: 'playhead', 'aria-hidden': 'true' });
+  sheetFrame.append(sheet, playhead);
+  notation.append(layoutRow, notationStatus, sheetFrame);
 
   const practice = el('section', { class: 'panel practice' });
   const practiceTitle = el('h2');
@@ -163,10 +175,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   info.append(measureLabel, position);
   seekRow.replaceChildren(seek, info);
   const buttons = el('div', { class: 'transport' });
-  const stopButton = el('button', { type: 'button' });
-  const playButton = el('button', { class: 'play', type: 'button' });
-  const loopQuick = el('button', { type: 'button', class: 'toggle', 'aria-pressed': 'false' });
-  buttons.append(stopButton, playButton, loopQuick);
+  const stopButton = el('button', { type: 'button', class: 'icon-button' });
+  const prevButton = el('button', { type: 'button', class: 'icon-button' });
+  const playButton = el('button', { class: 'play icon-button', type: 'button' });
+  const nextButton = el('button', { type: 'button', class: 'icon-button' });
+  const loopQuick = el('button', { type: 'button', class: 'toggle icon-button', 'aria-pressed': 'false' });
+  buttons.append(stopButton, prevButton, playButton, nextButton, loopQuick);
   bar.append(seekRow, buttons);
 
   root.replaceChildren(header, voiceSection, notation, practice, mixer, bar);
@@ -266,6 +280,32 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     onlyMineBox.disabled = state.voice === null;
   }
 
+  function renderLayout(): void {
+    layoutLabel.textContent = t('layout.label');
+    const choices: NotationLayout[] = ['flow', 'page'];
+    layoutButtons.replaceChildren(
+      ...choices.map((layout) => {
+        const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.layout === layout) }, t(`layout.${layout}`));
+        button.addEventListener('click', () => void setLayout(layout));
+        return button;
+      }),
+    );
+    sheetFrame.classList.toggle('flow', state.layout === 'flow');
+  }
+
+  async function setLayout(layout: NotationLayout): Promise<void> {
+    if (layout === state.layout) return;
+    state.layout = layout;
+    renderLayout();
+    if (!state.view) return;
+    notationStatus.textContent = t('notation.loading');
+    await state.view.setLayout(layout);
+    state.view.emphasizePart(state.voice);
+    notationStatus.textContent = t('notation.tapHint');
+    lastMeasure = -1;
+    renderHighlight();
+  }
+
   function renderMixer(): void {
     const parts = state.score?.parts ?? [];
     mixerRows.replaceChildren(
@@ -311,13 +351,29 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     practice.hidden = !state.score;
   }
 
+  /** Icon button: the label is read by screen readers and shown on hover. */
+  function setIcon(button: HTMLButtonElement, icon: IconName, label: string): void {
+    if (button.dataset.icon !== icon) {
+      button.innerHTML = iconSvg(icon);
+      button.dataset.icon = icon;
+    }
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+
   function renderTransport(): void {
     const ready = !!state.timeline && !state.starting;
-    playButton.textContent = state.starting ? t('player.audioLoading') : state.player?.playing ? t('player.pause') : t('player.play');
+    const playing = !!state.player?.playing;
+    setIcon(playButton, playing ? 'pause' : 'play', state.starting ? t('player.audioLoading') : playing ? t('player.pause') : t('player.play'));
+    playButton.classList.toggle('busy', state.starting);
     playButton.disabled = !ready;
-    stopButton.textContent = t('player.stop');
+    setIcon(stopButton, 'start', t('player.stop'));
     stopButton.disabled = !state.timeline;
-    loopQuick.textContent = t('loop.toggle');
+    setIcon(prevButton, 'prev', t('player.prevMeasure'));
+    prevButton.disabled = !state.timeline;
+    setIcon(nextButton, 'next', t('player.nextMeasure'));
+    nextButton.disabled = !state.timeline;
+    setIcon(loopQuick, 'loop', t('loop.toggle'));
     loopQuick.setAttribute('aria-pressed', String(state.loop.on));
     loopQuick.disabled = !state.timeline;
     seek.setAttribute('aria-label', t('seek.label'));
@@ -326,8 +382,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     renderPosition();
   }
 
+  // Position before audio starts. Kept apart from the slider, whose step
+  // would round a bar's start into the previous bar.
+  let restMs = 0;
   function currentMs(): number {
-    return state.player?.positionMs ?? Number(seek.value);
+    return state.player?.positionMs ?? restMs;
   }
 
   function renderPosition(): void {
@@ -357,6 +416,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     mixerTitle.textContent = t('mixer.title');
     soundNote.textContent = t('player.soundNote');
     mixer.hidden = !state.score;
+    renderLayout();
     renderVoices();
     renderPractice();
     renderTransport();
@@ -368,13 +428,17 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function renderHighlight(): void {
     const { timeline, player, view } = state;
     if (!timeline || !view) return;
-    if (!player || (!player.playing && player.positionMs === 0)) {
+    const ms = currentMs();
+    // At the very start with nothing playing, show the score clean. Anywhere
+    // else (paused, or moved with the bar buttons) show where we are.
+    if (!player?.playing && ms === 0) {
       view.highlight([]);
+      view.setFlowPosition(0);
       lastMeasure = -1;
       return;
     }
-    const ms = player.positionMs;
     view.highlight(eventsAt(timeline, ms).map((e) => e.eventId));
+    view.setFlowPosition(ms);
     const measure = measureInstanceAt(timeline, ms);
     if (measure !== lastMeasure) {
       lastMeasure = measure;
@@ -418,7 +482,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     });
     state.player = player;
     applyLoop();
-    const start = Number(seek.value);
+    const start = restMs;
     if (start > 0) player.seek(start);
     return player;
   }
@@ -446,6 +510,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function seekTo(ms: number): void {
+    restMs = ms;
     seek.value = String(Math.round(ms));
     state.player?.seek(ms);
     renderPosition();
@@ -456,10 +521,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   playButton.addEventListener('click', () => void togglePlay());
   stopButton.addEventListener('click', () => {
     state.player?.stop();
-    seek.value = String(state.player ? Math.round(state.player.positionMs) : 0);
+    restMs = state.player ? state.player.positionMs : 0;
+    seek.value = String(Math.round(restMs));
     renderTransport();
     renderHighlight();
   });
+  const step = (direction: -1 | 1) => {
+    if (state.timeline) seekTo(stepMeasure(state.timeline, currentMs(), direction));
+  };
+  prevButton.addEventListener('click', () => step(-1));
+  nextButton.addEventListener('click', () => step(1));
   seek.addEventListener('pointerdown', () => (state.seeking = true));
   seek.addEventListener('input', () => {
     state.seeking = true;
@@ -555,6 +626,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const { score, xml } = await openScore(bytes, name);
       state.player?.stop();
       seek.value = '0';
+      restMs = 0;
       state.score = score;
       state.timeline = buildTimeline(score);
       state.isDemo = info.isDemo;
@@ -602,7 +674,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     try {
       const { NotationView } = await import('../notation/osmd-view');
       state.view ??= new NotationView(sheet);
-      await state.view.load(xml, score);
+      await state.view.load(xml, score, state.layout, state.timeline);
       state.view.emphasizePart(state.voice);
       state.view.showOnlyPart(state.onlyMine ? state.voice : null);
       notationStatus.textContent = t('notation.tapHint');
