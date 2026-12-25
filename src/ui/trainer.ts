@@ -321,7 +321,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function setInstruments(on: boolean): void {
     state.instrumentsOn = on;
-    for (const id of instrumentIds()) setMix(id, { mute: !on }, false);
+    applyVoiceMix();
     renderMixer();
     applyPartView();
     renderVoices();
@@ -1150,7 +1150,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (known.length > 0 && known.length < singing.length) {
       state.voices = singing.map((p) => p.id).filter((id) => known.includes(id));
       state.mode = 'highlight';
-      Object.assign(state.mix, Object.fromEntries(Object.entries(voiceMix({ voiceIds: singing.map((p) => p.id), instrumentIds: [], selected: state.voices, mode: state.mode, instrumentsOn: true })).map(([id, m]) => [id, { ...DEFAULT_MIX, ...m }])));
+      Object.assign(state.mix, Object.fromEntries(Object.entries(voiceMix({ voiceIds: singing.map((p) => p.id), instrumentIds: score.parts.filter((p) => p.kind === 'instrument').map((p) => p.id), selected: state.voices, mode: state.mode, instrumentsOn: true })).map(([id, m]) => [id, { ...DEFAULT_MIX, ...m }])));
     }
     if (settings.loop) {
       const from = score.measures.findIndex((m) => m.number === settings.loop!.from);
