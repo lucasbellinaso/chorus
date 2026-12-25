@@ -1,12 +1,14 @@
 # Development roadmap
 
-All stages are proposed. Implementation begins only after explicit maintainer approval following EEVL stabilization.
+All stages are proposed. The maintainer authorized starting work on 2026-12-25; each stage still needs approval before it begins.
 
 ## 0 — Research and planning
-Audit MuseScore reuse and dependencies; evaluate browser notation and audio libraries; verify licenses and a redistributable William Byrd Ave Verum Corpus score; define canonical model and acceptance tests.
+Audit MuseScore reuse and dependencies; evaluate browser notation and audio libraries; verify licenses and a redistributable William Byrd Ave Verum Corpus score; define canonical model and acceptance tests. Findings and proposals: [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
+
+Decided on 2026-12-25: the validation score will be a Chorus edition transcribed from the 1605 *Gradualia* print and published as MusicXML under CC0 or CC BY (choice pending), with documented provenance and editorial policy; the Harry Boulton 2017 edition is a checking reference only.
 
 ## 1 — Trainer MVP
-Import a supported MusicXML score; open a bundled score by URL; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
+Import a supported MusicXML score; open a bundled score by URL; open a MusicXML or MXL file chosen from the user's device, processed locally and never uploaded; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
 
 ## 2 — Flow Mode (first public release requirement)
 Continuous horizontal notation, fixed playhead, active note/rest and lyric highlighting, selected voice emphasis, full-score and individual-part views. Verify visual/audio synchronization and mobile performance. Add offline caching and shareable rehearsal settings. Release only after core mobile rehearsal works reliably.

@@ -20,7 +20,7 @@ Prioritize mobile-friendly SATB playback and Flow Mode, using William Byrd's *Av
 Free and open source; mobile-first; static GitHub Pages hosting; no mandatory accounts or backend; progressive offline support; Portuguese, English and Spanish.
 
 ## Status
-Planning only. Implementation is deferred until the EEVL project is stabilized. No features are currently claimed to be implemented.
+Stage 0 (research and planning) is under way; the maintainer authorized starting work on 2026-12-25. See the [Stage 0 research report](docs/RESEARCH-STAGE0.md). No features are currently claimed to be implemented; `prototype/index.html` is a visual mock-up without sound.
 
 See [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), [licensing](docs/LICENSING.md) and [agent guidelines](AGENTS.md).
 

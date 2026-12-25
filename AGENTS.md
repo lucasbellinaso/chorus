@@ -1,6 +1,6 @@
 # Agent and contributor guidelines
 
-- Do not start implementation until the maintainer explicitly authorizes it.
+- The maintainer authorized starting work on 2026-12-25, beginning with Stage 0 research. Follow the roadmap order and get approval before adopting dependencies or starting a new stage.
 - Keep the initial scope focused on mobile choral rehearsal, not a full MuseScore replacement.
 - Preserve static hosting, no mandatory backend, no registration and free core rehearsal features.
 - Design for phones first, including landscape mode, touch controls and accessible color-independent playback cues.
