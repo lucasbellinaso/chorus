@@ -24,6 +24,10 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
   if (context) Tone.setContext(context);
   const transport = Tone.getTransport();
   const toneContext = Tone.getContext();
+  // Every part and the metronome go through this gain, which pause fades out.
+  const master = new Tone.Gain(1).toDestination();
+  const FADE_OUT = 0.025;
+  const FADE_IN = 0.01;
 
   // Downloaded sample buffers, shared by every part: kind -> MIDI note -> buffer.
   const buffers = new Map<SampleKind, Map<number, InstanceType<typeof Tone.ToneAudioBuffer>>>();
@@ -55,7 +59,7 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
       await Promise.all(kindsFor(parts).map((kind) => loadSamples(kind, notesToLoad(kind, range.low, range.high))));
     },
     createVoice(part: Part): VoiceLike {
-      const channel = new Tone.Channel({ volume: 0, pan: 0 }).toDestination();
+      const channel = new Tone.Channel({ volume: 0, pan: 0 }).connect(master);
       let timbre: Timbre = 'normal';
       let sound = voiceSound(part, timbre);
       const filter = new Tone.Filter({ frequency: sound.cutoff, type: 'lowpass', rolloff: -12 });
@@ -145,7 +149,7 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     createClick(): ClickLike {
       // Short woodblock-like tick: a fast-decaying square wave, higher on the
       // first beat of the measure.
-      const channel = new Tone.Channel({ volume: 0 }).toDestination();
+      const channel = new Tone.Channel({ volume: 0 }).connect(master);
       const synth = new Tone.Synth({
         oscillator: { type: 'square' },
         envelope: { attack: 0.001, decay: 0.045, sustain: 0, release: 0.01 },
@@ -182,6 +186,14 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     },
     atAudioTime(fn, time) {
       Tone.getDraw().schedule(fn, time);
+    },
+    mute(time) {
+      master.gain.cancelAndHoldAtTime(time);
+      master.gain.linearRampToValueAtTime(0, time + FADE_OUT);
+    },
+    unmute(time) {
+      master.gain.cancelAndHoldAtTime(time);
+      master.gain.linearRampToValueAtTime(1, time + FADE_IN);
     },
   };
 }

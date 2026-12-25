@@ -30,7 +30,9 @@ class FakeTransport implements TransportLike {
     this.state = 'started';
     this.startedAt = time;
   }
-  pause() {
+  pausedAt: number | undefined;
+  pause(time?: number) {
+    this.pausedAt = time;
     this.state = 'paused';
   }
   stop() {
@@ -88,6 +90,7 @@ class FakeClick implements ClickLike {
 function setup(options: { deferAudio?: boolean } = {}) {
   const clicks: FakeClick[] = [];
   const pendingAudio: Array<() => void> = [];
+  const fades: Array<[string, number]> = [];
   const transport = new FakeTransport();
   const voices = new Map<string, FakeVoice>();
   let started = 0;
@@ -110,12 +113,14 @@ function setup(options: { deferAudio?: boolean } = {}) {
     currentTime: () => clock,
     outputLatency: () => 0.05,
     atAudioTime: (fn) => (options.deferAudio ? pendingAudio.push(fn) : fn()),
+    mute: (time) => fades.push(['mute', time]),
+    unmute: (time) => fades.push(['unmute', time]),
   };
   const score = parseMusicXml(readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8'));
   const timeline = buildTimeline(score);
   const player = new Player(backend);
   player.load(timeline, score.parts);
-  return { transport, voices, player, timeline, clicks, pendingAudio, started: () => started, setClock: (t: number) => (clock = t) };
+  return { transport, voices, player, timeline, clicks, pendingAudio, fades, started: () => started, setClock: (t: number) => (clock = t) };
 }
 
 describe('mixer rules', () => {
@@ -293,5 +298,28 @@ describe('eased loudness follows the tempo', () => {
     expect(beatLengthAt(beats, 1200)).toBe(800);
     expect(beatLengthAt(beats, 9999)).toBe(800);
     expect(beatLengthAt([], 10)).toBe(500);
+  });
+});
+
+describe('instant pause', () => {
+  it('stops the transport at the audio clock\'s present and fades the sound out at once', async () => {
+    const { player, transport, fades, setClock } = setup();
+    setClock(5);
+    await player.play();
+    expect(fades.at(-1)).toEqual(['unmute', 5]);
+    setClock(7.25);
+    player.pause();
+    expect(transport.pausedAt).toBe(7.25);
+    expect(fades.at(-1)).toEqual(['mute', 7.25]);
+  });
+
+  it('lets go of notes queued just before the pause', async () => {
+    const { player, voices, setClock, pendingAudio } = setup({ deferAudio: true });
+    setClock(1);
+    await player.play();
+    player.pause();
+    const before = [...voices.values()].map((v) => v.releases);
+    for (const fn of pendingAudio.splice(0)) fn();
+    expect([...voices.values()].map((v) => v.releases)).toEqual(before.map((n) => n + 1));
   });
 });

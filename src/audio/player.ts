@@ -83,6 +83,14 @@ export interface AudioBackend {
   heardTime?(): number;
   /** Runs fn on the main thread when audio time `time` is heard. */
   atAudioTime(fn: () => void, time: number): void;
+  /**
+   * Optional: fades everything out within a few hundredths of a second from
+   * audio time `time`, so a pause is heard at once, without the release
+   * tails of the notes or the notes already queued ahead.
+   */
+  mute?(time: number): void;
+  /** Optional: brings the sound back from audio time `time`. */
+  unmute?(time: number): void;
 }
 
 /** The browser did not let audio start (e.g. some in-app browsers). */
@@ -215,6 +223,7 @@ export class Player {
     if (t.state === 'started') return;
     if (!this.loopRange && this.positionMs >= this.timeline.durationMs) t.ticks = 0;
     this.primeDynamics(this.positionMs);
+    this.backend.unmute?.(this.backend.currentTime());
     // The music starts at once; the metronome clicks only when it is on.
     t.start();
   }
@@ -234,16 +243,30 @@ export class Player {
     }
   }
 
+  /**
+   * Stops the sound at once: the transport stops at the audio clock's
+   * present (not a moment ahead, where Tone would put it) and the output
+   * fades out in a few hundredths of a second, so neither the notes already
+   * queued nor the samples' release tails are heard.
+   */
   pause(): void {
-    this.backend.transport.pause();
-    this.releaseAll();
+    this.silence((now) => this.backend.transport.pause(now));
   }
 
   stop(): void {
-    const t = this.backend.transport;
-    t.stop();
-    t.ticks = this.loopRange ? msToTicks(this.loopRange.startMs) : 0;
+    this.silence((now) => this.backend.transport.stop(now));
+    this.backend.transport.ticks = this.loopRange ? msToTicks(this.loopRange.startMs) : 0;
+  }
+
+  private silence(halt: (now: number) => void): void {
+    const now = this.backend.currentTime();
+    halt(now);
+    this.backend.mute?.(now);
     this.releaseAll();
+    // Notes queued just ahead of the pause start after it: let them go too.
+    this.backend.atAudioTime(() => {
+      if (!this.playing) this.releaseAll();
+    }, now + 0.2);
   }
 
   get playing(): boolean {
