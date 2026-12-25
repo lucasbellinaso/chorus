@@ -152,7 +152,9 @@ export const es: Messages = {
   'shareFile.split': 'O descarga un archivo con la partitura entera (.html) y envíalo como documento',
   'shareFile.open': 'Abrir en Chorus',
   'shareFile.intro': 'Partitura para ensayar en Chorus. Toca el botón para abrirla.',
-  'shareFile.hint': 'Si el botón no la abre, abre este archivo en Chorus con "Abrir partitura".',
+  'shareFile.hint': 'En Android con Chorus instalado: en WhatsApp, mantén pulsado este archivo, toca Compartir y elige Chorus. O descárgalo y ábrelo en Chorus con "Abrir partitura".',
   'shareFile.saved': 'Archivo guardado. Envíalo como documento en WhatsApp u otra aplicación.',
   'shareFile.notChorus': 'Esta página no es una partitura de Chorus.',
+  'shareTarget.nothing': 'Chorus no recibió nada que pueda abrir. Comparte el archivo de la partitura (.html, .musicxml, .mxl o .mscz).',
+  'shareFile.howTo': 'Para los coristas con Chorus instalado en Android: en WhatsApp, mantengan pulsado el archivo, toquen Compartir y elijan Chorus.',
 };
