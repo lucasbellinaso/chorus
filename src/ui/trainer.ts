@@ -412,7 +412,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     fitVoiceNames();
     // Short word on the button; the full meaning is its spoken label.
     for (const [button, icon, mode, label, title] of [
-      [highlightButton, 'star', 'highlight', 'voice.highlight', 'voice.highlightLabel'],
+      [highlightButton, 'speaker', 'highlight', 'voice.highlight', 'voice.highlightLabel'],
       [onlyMineButton, 'solo', 'only', 'voice.onlyMineShort', 'voice.onlyMine'],
     ] as const) {
       button.innerHTML = iconSvg(icon);
