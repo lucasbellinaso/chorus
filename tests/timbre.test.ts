@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { partSounds } from '../src/audio/timbre';
-import { voiceSound } from '../src/audio/tone-backend';
+import { sampleLevelDb, voiceSound } from '../src/audio/tone-backend';
 import type { Part } from '../src/model/score';
 
 const part = (id: string, kind: Part['kind'] = 'voice', family?: Part['family']): Part => ({ id, name: id, abbreviation: '', voiceRole: 'other', kind, family });
@@ -35,5 +35,16 @@ describe('part sounds while rehearsing', () => {
     expect(lead.volume).toBeGreaterThan(accompaniment.volume);
     expect(background.volume).toBeLessThan(voiceSound(part('S')).volume);
     expect(background.cutoff).toBeLessThan(lead.cutoff);
+  });
+});
+
+describe('sampleLevelDb', () => {
+  const voice = { id: 'T', name: 'Tenor', kind: 'voice' } as Part;
+  it('plays the highlighted voice at 70 % of full level', () => {
+    expect(10 ** (sampleLevelDb(voice, 'lead', 'clarinet') / 20)).toBeCloseTo(0.7, 2);
+  });
+  it('keeps the other levels', () => {
+    expect(sampleLevelDb(voice, 'background', 'choir')).toBe(-4);
+    expect(sampleLevelDb({ ...voice, kind: 'instrument' } as Part, 'normal', 'piano')).toBe(-6);
   });
 });
