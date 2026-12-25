@@ -1,0 +1,115 @@
+// Score links: the MusicXML travels inside the link, after "#", compressed
+// with deflate and written in base64url. Browsers never send the part after
+// "#" to the server, so the score goes straight from the sender's phone to
+// the singer's without being stored or published by Chorus.
+import { ImportError } from '../import';
+
+export const LINK_PREFIX = 's1.';
+/**
+ * Longest link Chorus offers to share. WhatsApp is commonly said to accept
+ * messages of up to 65 536 characters; this keeps a wide margin under that
+ * for other messaging apps. Not verified on every app.
+ */
+export const MAX_LINK_LENGTH = 30000;
+
+const LAYOUT_ATTRIBUTES = ['default-x', 'default-y', 'relative-x', 'relative-y'];
+const DROPPED_ELEMENTS = ['print', 'defaults', 'credit', 'encoding', 'supports', 'miscellaneous'];
+
+/**
+ * Removes what does not change the music: comments, the DOCTYPE, whitespace
+ * between tags, page-layout positions and print/credit blocks. Notes, lyrics,
+ * tempo, repeats and rights stay. Chorus lays the score out itself anyway.
+ */
+export function minifyMusicXml(xml: string): string {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length > 0) throw new ImportError('not-xml');
+  const walker = doc.createTreeWalker(doc, 0x80 /* comments */ | 0x4 /* text */ | 0x1 /* elements */);
+  const remove: Node[] = [];
+  for (let node: Node | null = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === 8) remove.push(node);
+    else if (node.nodeType === 3 && !(node.textContent ?? '').trim()) remove.push(node);
+    else if (node.nodeType === 1) {
+      const el = node as Element;
+      if (DROPPED_ELEMENTS.includes(el.localName)) remove.push(el);
+      else for (const attr of LAYOUT_ATTRIBUTES) el.removeAttribute(attr);
+    }
+  }
+  for (const node of remove) node.parentNode?.removeChild(node);
+  if (doc.doctype) doc.removeChild(doc.doctype);
+  return new XMLSerializer().serializeToString(doc.documentElement);
+}
+
+async function pump(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    length += value.length;
+  }
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
+
+function streamOf(bytes: Uint8Array): ReadableStream<BufferSource> {
+  return new ReadableStream<BufferSource>({
+    start(controller) {
+      controller.enqueue(bytes as Uint8Array<ArrayBuffer>);
+      controller.close();
+    },
+  });
+}
+
+export function toBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function fromBase64Url(text: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new ImportError('not-xml', 'bad link characters');
+  const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** Compresses MusicXML into the text that goes after "#". */
+export async function encodeScore(xml: string): Promise<string> {
+  const bytes = new TextEncoder().encode(minifyMusicXml(xml));
+  const compressed = await pump(streamOf(bytes).pipeThrough(new CompressionStream('deflate-raw')));
+  return LINK_PREFIX + toBase64Url(compressed);
+}
+
+/** Reads the MusicXML back from the text after "#". */
+export async function decodeScore(fragment: string): Promise<string> {
+  const payload = fragment.startsWith('#') ? fragment.slice(1) : fragment;
+  if (!payload.startsWith(LINK_PREFIX)) throw new ImportError('not-xml', 'not a score link');
+  try {
+    const bytes = fromBase64Url(payload.slice(LINK_PREFIX.length));
+    const inflated = await pump(streamOf(bytes).pipeThrough(new DecompressionStream('deflate-raw')));
+    return new TextDecoder().decode(inflated);
+  } catch {
+    throw new ImportError('zip-invalid', 'damaged score link');
+  }
+}
+
+/** True when the address fragment carries a score. */
+export function hasScoreInFragment(hash: string): boolean {
+  return hash.replace(/^#/, '').startsWith(LINK_PREFIX);
+}
+
+/** Full link for a page address (query kept, fragment replaced). */
+export function buildScoreLink(pageUrl: string, payload: string): string {
+  const url = new URL(pageUrl);
+  url.hash = '';
+  return `${url.toString()}#${payload}`;
+}

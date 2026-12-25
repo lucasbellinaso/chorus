@@ -1,6 +1,6 @@
 import './ui/styles.css';
 import { LOCALES, LOCALE_NAMES, applyTranslations, detectLocale, isLocale, setLocale, t, type Locale } from './i18n';
-import { DEMO_SCORE_URL, mountTrainer, type Trainer } from './ui/trainer';
+import { mountTrainer, type Trainer } from './ui/trainer';
 
 let trainer: Trainer | undefined;
 
@@ -52,7 +52,13 @@ function init(): void {
   render(locale);
 
   const app = document.querySelector<HTMLElement>('#app');
-  if (app) trainer = mountTrainer(app, { scoreUrl: DEMO_SCORE_URL, isDemo: true });
+  if (app) {
+    trainer = mountTrainer(app, {
+      search: location.search,
+      hash: location.hash,
+      onAddressChange: (search, hash) => history.replaceState(null, '', `${location.pathname}${search}${hash}`),
+    });
+  }
 }
 
 init();

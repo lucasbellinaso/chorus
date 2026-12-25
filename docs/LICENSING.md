@@ -19,6 +19,8 @@ A notice that allows a file to be copied and distributed does not by itself allo
 ## User-provided scores
 The Trainer may open MusicXML files chosen by the user on their own device. Such files are processed locally, are not uploaded and are not added to the repository or library; responsibility for their rights stays with the user.
 
+A score link carries the compressed MusicXML after `#` in the address. The fragment is not sent to the web server, so Chorus does not host, store or redistribute the score: it goes from the person who shares the link to the people who open it, through the messaging app they choose, as when they send a PDF. Responsibility for sharing it stays with the person who shares it, and the page says so next to the Share button.
+
 ## Privacy
 No mandatory accounts or tracking. Chorus will use the microphone only for the planned, opt-in recording feature (roadmap Stage 3): it asks permission explicitly, keeps recordings on the device and never uploads them; sharing happens only when the user exports a `.chorus` package. Review any future external services separately.
 
