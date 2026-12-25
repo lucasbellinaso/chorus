@@ -147,6 +147,12 @@ export interface VoiceChoice {
   instrumentsOn: boolean;
   /** Choices made per instrument in the settings, which win over the mode. */
   instrumentSettings?: Readonly<Record<string, InstrumentSetting>>;
+  /**
+   * "Ouvir outras vozes" in the settings: with "only", the other voices are
+   * still heard, softer, as with "highlight", while just the chosen ones
+   * are drawn.
+   */
+  hearOthers?: boolean;
 }
 
 /**
@@ -193,10 +199,12 @@ export function toggleMode(mode: VoiceMode, tapped: Exclude<VoiceMode, 'none'>):
  * forward and sets the other voices and the instruments softer, so the
  * chosen voice stands out over the accompaniment. "only"
  * silences the other voices and keeps the instruments at their usual level,
- * as the only accompaniment left. The instruments' own button mutes them.
+ * as the only accompaniment left, unless "hearOthers" is set: then it sounds
+ * like "highlight". The instruments' own button mutes them.
  */
 export function voiceMix(choice: VoiceChoice): Record<string, { gain: number; mute: boolean }> {
-  const mode = activeMode(choice);
+  const active = activeMode(choice);
+  const mode = active === 'only' && choice.hearOthers ? 'highlight' : active;
   const out: Record<string, { gain: number; mute: boolean }> = {};
   for (const id of choice.voiceIds) {
     const chosen = choice.selected.includes(id);

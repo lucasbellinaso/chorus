@@ -144,6 +144,8 @@ export const es: Messages = {
   'library.save': 'Guardar',
   'library.notNow': 'Ahora no',
   'library.saved': 'Canción guardada en este dispositivo, en Mis canciones.',
+  'settings.hearOthers': 'Oír las otras voces con “Solo mi voz”',
+  'settings.hearOthersHint': 'La partitura sigue mostrando solo tu voz, y las otras voces suenan más bajo, como en “Destacar mi voz”.',
   'prefs.reset': 'Restaurar valores predeterminados',
   'prefs.resetDone': 'Listo. La app ya no recuerda tu voz y ajustes para canciones nuevas.',
   'chords.part': 'Cifrado',

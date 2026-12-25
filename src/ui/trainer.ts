@@ -48,6 +48,7 @@ interface State {
   metronome: MetronomeSettings;
   /** What the chosen voices do: highlight them, or show and play only them. */
   mode: VoiceMode;
+  hearOthers: boolean; // "Ouvir outras vozes" with "Só a minha voz"
   layout: NotationLayout;
   tempo: number; // percent
   loop: { from: number; to: number; on: boolean }; // measure indices
@@ -108,6 +109,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     mix: {},
     voices: [],
     instrumentsOn: prefs.instrumentsOn ?? true,
+    hearOthers: prefs.hearOthers ?? false,
     instrumentSettings: {},
     metronome: { ...DEFAULT_METRONOME, ...prefs.metronome },
     mode: 'none',
@@ -269,6 +271,14 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const instrumentList = el('div', { class: 'instrument-list' });
   instrumentRows.append(instrumentTitle, instrumentHint, instrumentList);
   mixer.append(mixerTitle, mixerRows, instrumentRows, soundNote);
+  // Last setting, off at first: hear the other voices, softer, with
+  // "Só a minha voz", which still draws only the singer's voice.
+  const hearOthersRow = el('label', { class: 'check hear-others' });
+  const hearOthersBox = el('input', { type: 'checkbox', id: 'hear-others' });
+  const hearOthersText = el('span');
+  hearOthersRow.append(hearOthersBox, hearOthersText);
+  const hearOthersHint = el('p', { class: 'hint' });
+  mixer.append(hearOthersRow, hearOthersHint);
   // Forget the voice and settings remembered across songs.
   const resetPrefs = el('button', { type: 'button', class: 'button reset-prefs' });
   const resetPrefsNote = el('p', { class: 'hint', 'aria-live': 'polite' });
@@ -448,7 +458,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function voiceChoice(): VoiceChoice {
-    return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, mode: state.mode, instrumentsOn: state.instrumentsOn, instrumentSettings: state.instrumentSettings };
+    return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, mode: state.mode, instrumentsOn: state.instrumentsOn, instrumentSettings: state.instrumentSettings, hearOthers: state.hearOthers };
   }
 
   /** Parts drawn (forPdf: put in the PDF); null when that is every part. */
@@ -961,6 +971,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setIcon(settingsClose, 'close', t('settings.close'));
     mixerTitle.textContent = t('mixer.title');
     soundNote.textContent = t('player.soundNote');
+    hearOthersText.textContent = t('settings.hearOthers');
+    hearOthersHint.textContent = t('settings.hearOthersHint');
+    hearOthersBox.checked = state.hearOthers;
     resetPrefs.textContent = t('prefs.reset');
     renderTranspose();
     renderLayout();
@@ -1208,8 +1221,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setMetronome({ ...DEFAULT_METRONOME });
     clearPreferences(); // setMetronome stored the default again
     if (!state.instrumentsOn) setInstruments(true);
+    if (state.hearOthers) setHearOthers(false);
     renderTransport();
     resetPrefsNote.textContent = t('prefs.resetDone');
+  });
+  function setHearOthers(on: boolean): void {
+    state.hearOthers = on;
+    hearOthersBox.checked = on;
+    applyVoiceMix();
+    renderMixer();
+  }
+  hearOthersBox.addEventListener('change', () => {
+    setHearOthers(hearOthersBox.checked);
+    prefs = savePreferences({ hearOthers: state.hearOthers });
   });
   instrumentsButton.addEventListener('click', () => {
     setInstruments(!state.instrumentsOn);
@@ -1744,7 +1768,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (known.length > 0 && known.length < singing.length) {
       state.voices = singing.map((p) => p.id).filter((id) => known.includes(id));
       state.mode = 'highlight';
-      Object.assign(state.mix, Object.fromEntries(Object.entries(voiceMix({ voiceIds: singing.map((p) => p.id), instrumentIds: score.parts.filter((p) => p.kind === 'instrument').map((p) => p.id), selected: state.voices, mode: state.mode, instrumentsOn: true })).map(([id, m]) => [id, { ...DEFAULT_MIX, ...m }])));
+      Object.assign(state.mix, Object.fromEntries(Object.entries(voiceMix({ voiceIds: singing.map((p) => p.id), instrumentIds: score.parts.filter((p) => p.kind === 'instrument').map((p) => p.id), selected: state.voices, mode: state.mode, instrumentsOn: true, hearOthers: state.hearOthers })).map(([id, m]) => [id, { ...DEFAULT_MIX, ...m }])));
     }
     if (settings.loop) {
       const from = score.measures.findIndex((m) => m.number === settings.loop!.from);

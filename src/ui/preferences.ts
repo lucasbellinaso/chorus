@@ -11,6 +11,8 @@ export interface Preferences {
   voice?: { kind: VoiceKind | null; name: string };
   mode?: 'highlight' | 'only';
   instrumentsOn?: boolean;
+  /** "Ouvir outras vozes" with "Só a minha voz". */
+  hearOthers?: boolean;
   metronome?: Partial<MetronomeSettings>;
 }
 

@@ -103,6 +103,18 @@ describe('voice modes: sound and score', () => {
     expect(mix.Vn).toEqual({ gain: 0.8, mute: false }); // the accompaniment left keeps its level
   });
 
+  it('"only" with "Ouvir outras vozes" still draws only the chosen voice but sounds like "highlight"', () => {
+    const choice = { ...base, selected: ['T'], mode: 'only' as const, hearOthers: true };
+    expect(shownPartIds(choice)).toEqual(['T']);
+    expect(leadVoices(choice)).toEqual(['T']);
+    expect(voiceMix(choice)).toEqual(voiceMix({ ...choice, mode: 'highlight' }));
+    expect(voiceMix(choice).S).toEqual({ gain: 0.3, mute: false });
+    expect(voiceMix(choice).Vn).toEqual({ gain: 0.3, mute: false });
+    // It changes nothing in the other modes.
+    expect(voiceMix({ ...choice, mode: 'highlight' })).toEqual(voiceMix({ ...choice, mode: 'highlight', hearOthers: false }));
+    expect(voiceMix({ ...base, hearOthers: true })).toEqual(voiceMix(base));
+  });
+
   it('with a voice chosen and both modes off, all voices sound and show alike', () => {
     const choice = { ...base, selected: ['T'], mode: 'none' as const };
     expect(shownPartIds(choice)).toBeNull();

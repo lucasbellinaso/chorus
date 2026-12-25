@@ -144,6 +144,8 @@ export const en = {
   'library.save': 'Save',
   'library.notNow': 'Not now',
   'library.saved': 'Song saved on this device, in My songs.',
+  'settings.hearOthers': 'Hear the other voices with “Only my voice”',
+  'settings.hearOthersHint': 'The score still shows only your voice, and the other voices play softer, as with “Highlight my voice”.',
   'prefs.reset': 'Restore defaults',
   'prefs.resetDone': 'Done. The app no longer remembers your voice and settings for new songs.',
   'chords.part': 'Chord symbols',
