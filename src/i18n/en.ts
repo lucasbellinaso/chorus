@@ -40,7 +40,6 @@ export const en = {
   'metronome.toggle': 'Metronome',
   'metronome.volume': 'Metronome',
   'metronome.volumeLabel': 'Metronome volume',
-  'metronome.countIn': 'Count one bar before playing',
   'ab.setA': 'Repeat a passage: mark the start (A) at this bar',
   'ab.setB': 'Mark the end (B) at this bar; the start is bar {bar}',
   'ab.off': 'Stop repeating bars {from} to {to}',

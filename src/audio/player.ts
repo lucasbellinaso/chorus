@@ -4,7 +4,7 @@
 // rehearsal tempo only changes the transport's bpm. Notes are scheduled
 // once, in ticks, on the audio clock; nothing here uses UI timers.
 import type { Part } from '../model/score';
-import { countIn, type PlaybackTimeline } from '../timeline/timeline';
+import type { PlaybackTimeline } from '../timeline/timeline';
 import { partSounds, type Timbre } from './timbre';
 import { DEFAULT_MIX, effectiveGains, gainToDb, type PartMix } from './mixer';
 
@@ -97,16 +97,12 @@ export function unlockAudio(): AudioContext | undefined {
 export interface MetronomeSettings {
   /** Clicks on every beat while playing. */
   on: boolean;
-  /** One measure of clicks before playback starts. */
-  countIn: boolean;
   /** Linear volume, 0 to 1. */
   gain: number;
 }
 
-export const DEFAULT_METRONOME: MetronomeSettings = { on: false, countIn: true, gain: 0.7 };
+export const DEFAULT_METRONOME: MetronomeSettings = { on: false, gain: 0.7 };
 
-/** How far ahead of now the count-in starts, so its first click is not late. */
-const COUNT_IN_LEAD_SEC = 0.1;
 
 export interface LoopRange {
   startMs: number;
@@ -135,8 +131,6 @@ export class Player {
   private parts: Part[] = [];
   /** Voices chosen for rehearsal: played with the lead sound. */
   private leads: string[] = [];
-  /** Count-in in progress: its own click sound and when playback begins. */
-  private counting: { click: ClickLike; startsAt: number; ticks: number } | null = null;
 
   constructor(private readonly backend: AudioBackend) {
     const t = backend.transport;
@@ -188,51 +182,25 @@ export class Player {
     await this.backend.start();
     const t = this.backend.transport;
     if (t.state === 'started') return;
-    if (this.counting) return;
     if (!this.loopRange && this.positionMs >= this.timeline.durationMs) t.ticks = 0;
-    if (!this.metronome.countIn) {
-      t.start();
-      return;
-    }
-    // Count-in: one measure of clicks on the audio clock, then the
-    // transport starts exactly after the last beat.
-    const plan = countIn(this.timeline, ticksToMs(t.ticks), this.tempo);
-    const startsAt = this.backend.currentTime() + COUNT_IN_LEAD_SEC;
-    const click = this.backend.createClick();
-    click.setVolumeDb(gainToDb(this.metronome.gain));
-    for (const c of plan.clicks) click.trigger(c.accent, startsAt + c.offsetSec);
-    this.counting = { click, startsAt: startsAt + plan.durationSec, ticks: t.ticks };
-    t.start(startsAt + plan.durationSec);
-    const counting = this.counting;
-    this.backend.atAudioTime(() => {
-      if (this.counting !== counting) return;
-      this.counting = null;
-      // Let the last click ring out before freeing it.
-      this.backend.atAudioTime(() => click.dispose(), this.backend.currentTime() + 0.3);
-    }, startsAt + plan.durationSec);
-  }
-
-  /** True during the count-in, before the music starts. */
-  get countingIn(): boolean {
-    return this.counting !== null;
+    // The music starts at once; the metronome clicks only when it is on.
+    t.start();
   }
 
   pause(): void {
-    if (this.cancelCountIn()) return;
     this.backend.transport.pause();
     this.releaseAll();
   }
 
   stop(): void {
     const t = this.backend.transport;
-    this.cancelCountIn();
     t.stop();
     t.ticks = this.loopRange ? msToTicks(this.loopRange.startMs) : 0;
     this.releaseAll();
   }
 
   get playing(): boolean {
-    return this.counting !== null || this.backend.transport.state === 'started';
+    return this.backend.transport.state === 'started';
   }
 
   get durationMs(): number {
@@ -257,7 +225,6 @@ export class Player {
 
   seek(ms: number): void {
     const clamped = Math.min(Math.max(0, ms), this.durationMs);
-    if (this.counting) this.counting.ticks = msToTicks(clamped);
     this.releaseAll();
     this.lastHeardMs = -1;
     this.backend.transport.ticks = msToTicks(clamped);
@@ -322,18 +289,6 @@ export class Player {
     t.ticks = 0;
     this.releaseAll();
     for (const listener of this.endListeners) listener();
-  }
-
-  /** Stops a count-in that has not finished; true if there was one. */
-  private cancelCountIn(): boolean {
-    const counting = this.counting;
-    if (!counting) return false;
-    this.counting = null;
-    counting.click.dispose();
-    const t = this.backend.transport;
-    t.stop(); // also cancels the transport start scheduled after the count-in
-    t.ticks = counting.ticks;
-    return true;
   }
 
   private applyMetronomeVolume(): void {

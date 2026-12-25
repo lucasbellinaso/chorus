@@ -40,7 +40,6 @@ export const pt: Messages = {
   'metronome.toggle': 'Metrônomo',
   'metronome.volume': 'Metrônomo',
   'metronome.volumeLabel': 'Volume do metrônomo',
-  'metronome.countIn': 'Contar um compasso antes de tocar',
   'ab.setA': 'Repetir um trecho: marcar o início (A) neste compasso',
   'ab.setB': 'Marcar o fim (B) neste compasso; o início é o compasso {bar}',
   'ab.off': 'Parar de repetir os compassos {from} a {to}',

@@ -194,11 +194,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const loopToggle = el('button', { type: 'button', class: 'toggle', 'aria-pressed': 'false' });
   loopRow.append(loopFromLabel, loopFrom, loopToLabel, loopTo, loopToggle);
   const loopStatus = el('p', { class: 'hint', 'aria-live': 'polite' });
-  const countInLabel = el('label', { class: 'check' });
-  const countInBox = el('input', { type: 'checkbox' });
-  const countInText = el('span');
-  countInLabel.append(countInBox, countInText);
-  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, countInLabel, loopLabel, loopRow, loopStatus);
+  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, loopLabel, loopRow, loopStatus);
 
   const mixer = el('div', { class: 'mixer' });
   const mixerTitle = el('h3');
@@ -480,8 +476,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     tempoFaster.textContent = t('tempo.faster');
     tempoReset.textContent = t('tempo.reset');
     tempoReset.disabled = state.tempo === 100;
-    countInText.textContent = t('metronome.countIn');
-    countInBox.checked = state.metronome.countIn;
     loopLabel.textContent = t('loop.label');
     loopFromLabel.textContent = t('loop.from');
     loopToLabel.textContent = t('loop.to');
@@ -869,7 +863,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setMetronome({ on: !state.metronome.on });
     renderTransport();
   });
-  countInBox.addEventListener('change', () => setMetronome({ countIn: countInBox.checked }));
   settingsClose.addEventListener('click', () => {
     toggleSettings(false);
     settingsButton.focus();
