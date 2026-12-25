@@ -54,4 +54,27 @@ describe('chord symbols', () => {
     expect(link.startsWith('s4.')).toBe(true);
     expect(parseMusicXml((await decodeScore('#' + link)).xml).chords).toEqual(parseMusicXml(xml).chords);
   });
+
+  it('holds a chord across barlines until the next symbol, keeping the notes two chords share', () => {
+    // m1 C, m2 still C, m3 a general rest, m4 still C, m5 Am, the piece ends with m5.
+    const note = '<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>';
+    const rest = '<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>';
+    const harmony = (step: string, kind: string) => `<harmony><root><root-step>${step}</root-step></root><kind>${kind}</kind></harmony>`;
+    const measures = [harmony('C', 'major') + note, note, rest, note, harmony('A', 'minor') + note];
+    const held = parseMusicXml(
+      '<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Melodia</part-name></score-part></part-list><part id="P1">' +
+        measures.map((m, i) => `<measure number="${i + 1}">${i === 0 ? '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>' : ''}${m}</measure>`).join('') +
+        '</part></score-partwise>',
+    );
+    const events = held.events.filter((e) => e.partId === CHORD_PART_ID);
+    expect(events.map((e) => e.measureIndex)).toEqual([0, 1, 3, 4]);
+    const timeline = buildTimeline(held);
+    const notes = timeline.notes.filter((n) => n.partId === CHORD_PART_ID);
+    const bar = timeline.measures[1]!.endMs - timeline.measures[1]!.startMs;
+    const bars = (n: { startMs: number; endMs: number }) => [Math.round(n.startMs / bar), Math.round(n.endMs / bar)];
+    // C chord: C3 E3 G3 C4. Am: A2 E3 A3 C4, so E3 and C4 carry on.
+    expect(noteNames(notes.map((n) => n.midi)).map((name, i) => `${name}:${bars(notes[i]!).join('-')}`).sort()).toEqual(
+      ['C3:0-2', 'E3:0-2', 'G3:0-2', 'C4:0-2', 'C3:3-4', 'E3:3-5', 'G3:3-4', 'C4:3-5', 'A2:4-5', 'A3:4-5'].sort(),
+    );
+  });
 });

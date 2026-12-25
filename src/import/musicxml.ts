@@ -409,27 +409,57 @@ function readHarmony(el: Element): ChordSymbol | undefined {
  * them in a strings sound: each chord from its symbol until the next one or
  * the end of its measure.
  */
+/**
+ * Adds the part that plays the chord symbols when no keyboard is there to
+ * play them. Each chord holds until the next symbol, across barlines, cut
+ * into one event per measure so repeats and jumps still find it. Notes that
+ * stay from one event to the next (the same chord over the barline, or the
+ * notes two chords share) are tied, so the strings hold them instead of
+ * playing them again. Measures where nobody else sounds a note (a general
+ * rest, the bars after the music ends) stay silent.
+ */
 function addChordPart(parts: Part[], events: ScoreEvent[], measures: Measure[], chords: NonNullable<Score['chords']>): void {
   if (chords.length === 0 || parts.some((p) => p.family === 'piano' || p.family === 'organ')) return;
+  const sounding = new Set(events.filter((e) => e.pitches.length > 0).map((e) => e.measureIndex));
   parts.push({ id: CHORD_PART_ID, name: 'Cifras', abbreviation: '', voiceRole: 'other', kind: 'instrument', family: 'strings', generated: 'chords' });
+  const pieces: Array<{ measureIndex: number; start: Rational; end: Rational; notes: number[] }> = [];
   chords.forEach((chord, i) => {
-    const measure = measures[chord.measureIndex]!;
-    const measureEnd = add(measure.start, measure.duration);
-    const next = chords[i + 1];
-    const end = next && compare(next.at, measureEnd) < 0 ? next.at : measureEnd;
-    const duration = sub(end, chord.at);
     const notes = chordNotes(chord.symbol);
-    if (notes.length === 0 || compare(duration, ZERO) <= 0) return;
+    if (notes.length === 0) return;
+    const until = chords[i + 1]?.at;
+    for (let m = chord.measureIndex; m < measures.length; m++) {
+      const measure = measures[m]!;
+      if (until && compare(measure.start, until) >= 0) break;
+      const measureEnd = add(measure.start, measure.duration);
+      const start = m === chord.measureIndex ? chord.at : measure.start;
+      const end = until && compare(until, measureEnd) < 0 ? until : measureEnd;
+      if (sounding.has(m) && compare(end, start) > 0) pieces.push({ measureIndex: m, start, end, notes });
+    }
+  });
+  const perMeasure = new Map<number, number>();
+  pieces.forEach((piece, i) => {
+    const before = pieces[i - 1];
+    const after = pieces[i + 1];
+    const held = (other: typeof piece | undefined, midi: number, joined: boolean) => !!other && joined && other.notes.includes(midi);
+    const n = (perMeasure.get(piece.measureIndex) ?? 0) + 1;
+    perMeasure.set(piece.measureIndex, n);
     events.push({
-      id: `${CHORD_PART_ID}-m${chord.measureIndex}-v1-e${i + 1}`,
+      id: `${CHORD_PART_ID}-m${piece.measureIndex}-v1-e${n}`,
       partId: CHORD_PART_ID,
       staff: 1,
       voice: '1',
-      measureIndex: chord.measureIndex,
-      start: chord.at,
-      duration,
+      measureIndex: piece.measureIndex,
+      start: piece.start,
+      duration: sub(piece.end, piece.start),
       kind: 'chord',
-      pitches: notes.map((midi) => ({ step: 'C', alter: 0, octave: Math.floor(midi / 12) - 1, midi, tieStart: false, tieStop: false })),
+      pitches: piece.notes.map((midi) => ({
+        step: 'C',
+        alter: 0,
+        octave: Math.floor(midi / 12) - 1,
+        midi,
+        tieStart: held(after, midi, !!after && compare(after.start, piece.end) === 0),
+        tieStop: held(before, midi, !!before && compare(before.end, piece.start) === 0),
+      })),
       lyrics: [],
     });
   });

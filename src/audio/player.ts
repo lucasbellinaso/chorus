@@ -12,6 +12,8 @@ export const BASE_BPM = 60;
 export const PPQ = 960;
 export const MIN_TEMPO = 0.25;
 export const MAX_TEMPO = 2;
+/** A note counts as held across a start or jump when this much of it lies on each side. */
+const HELD_MIN_MS = 100;
 
 /** The part of Tone.js's Transport the player uses (also implemented by test fakes). */
 export interface TransportLike {
@@ -23,6 +25,8 @@ export interface TransportLike {
   loopEnd: number | string;
   readonly state: 'started' | 'stopped' | 'paused';
   schedule(callback: (time: number) => void, time: string): number;
+  /** Removes one event added with schedule. */
+  clear(eventId: number): unknown;
   cancel(after?: number): unknown;
   start(time?: number): unknown;
   pause(time?: number): unknown;
@@ -154,6 +158,10 @@ export class Player {
   private parts: Part[] = [];
   /** Voices chosen for rehearsal: played with the lead sound. */
   private leads: string[] = [];
+  /** One-off event that brings back the notes held at a start or jump. */
+  private resumeEvent: number | undefined;
+  /** Event at the loop's start that brings back the notes held there. */
+  private loopEvent: number | undefined;
 
   constructor(private readonly backend: AudioBackend) {
     const t = backend.transport;
@@ -178,6 +186,8 @@ export class Player {
     const t = this.backend.transport;
     t.stop();
     t.cancel(0);
+    this.resumeEvent = undefined;
+    this.loopEvent = undefined;
     for (const voice of this.voices.values()) voice.releaseAll();
     this.timeline = timeline;
 
@@ -224,6 +234,7 @@ export class Player {
     if (!this.loopRange && this.positionMs >= this.timeline.durationMs) t.ticks = 0;
     this.primeDynamics(this.positionMs);
     this.backend.unmute?.(this.backend.currentTime());
+    this.resumeHeldAt(this.positionMs);
     // The music starts at once; the metronome clicks only when it is on.
     t.start();
   }
@@ -298,6 +309,38 @@ export class Player {
     this.releaseAll();
     this.lastHeardMs = -1;
     this.backend.transport.ticks = msToTicks(clamped);
+    this.resumeHeldAt(clamped);
+  }
+
+  /**
+   * Notes are scheduled where they start, so a start or a jump into the middle
+   * of a held note (a sustained chord, a long tied note) would leave it silent
+   * until the next one. This brings such notes back, for what is left of them,
+   * when the transport reaches `ms`. The loop's own start has its event.
+   */
+  private resumeHeldAt(ms: number): void {
+    const t = this.backend.transport;
+    if (this.resumeEvent !== undefined) t.clear(this.resumeEvent);
+    this.resumeEvent = undefined;
+    if (this.loopRange && Math.abs(ms - this.loopRange.startMs) < 1) return;
+    if (this.heldAt(ms).length === 0) return;
+    const id = t.schedule((time) => {
+      t.clear(id);
+      if (this.resumeEvent === id) this.resumeEvent = undefined;
+      this.triggerHeld(ms, time);
+    }, `${msToTicks(ms)}i`);
+    this.resumeEvent = id;
+  }
+
+  /** Notes that started before `ms` and still sound for a while after it. */
+  private heldAt(ms: number): PlaybackTimeline['notes'] {
+    return (this.timeline?.notes ?? []).filter((n) => n.startMs < ms - HELD_MIN_MS && n.endMs - ms > HELD_MIN_MS);
+  }
+
+  private triggerHeld(ms: number, time: number): void {
+    for (const note of this.heldAt(ms)) {
+      this.voices.get(note.partId)?.trigger(note.midi, (note.endMs - ms) / 1000 / this.tempo, time);
+    }
   }
 
   /** Rehearsal tempo as a factor of the written tempo (1 = as written). */
@@ -367,10 +410,14 @@ export class Player {
 
   private applyLoop(): void {
     const t = this.backend.transport;
+    if (this.loopEvent !== undefined) t.clear(this.loopEvent);
+    this.loopEvent = undefined;
     if (this.loopRange) {
-      t.loopStart = `${msToTicks(this.loopRange.startMs)}i`;
+      const startMs = this.loopRange.startMs;
+      t.loopStart = `${msToTicks(startMs)}i`;
       t.loopEnd = `${msToTicks(this.loopRange.endMs)}i`;
       t.loop = true;
+      if (this.heldAt(startMs).length > 0) this.loopEvent = t.schedule((time) => this.triggerHeld(startMs, time), `${msToTicks(startMs)}i`);
     } else {
       t.loop = false;
     }
