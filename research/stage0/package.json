@@ -7,12 +7,14 @@
     "fixture": "python3 -I gen_fixture.py fixtures/satb-synthetic.musicxml",
     "verovio": "node spike-verovio.mjs fixtures/satb-synthetic.musicxml",
     "osmd": "node spike-osmd.mjs fixtures/satb-synthetic.musicxml",
-    "alphatab": "node spike-alphatab.mjs fixtures/satb-synthetic.musicxml"
+    "alphatab": "node spike-alphatab.mjs fixtures/satb-synthetic.musicxml",
+    "webmscore": "node spike-webmscore.mjs fixtures/satb-synthetic.musicxml"
   },
   "devDependencies": {
     "@coderline/alphatab": "1.9.0",
     "jsdom": "31.3.0",
     "opensheetmusicdisplay": "3.0.0",
-    "verovio": "6.5.0"
+    "verovio": "6.5.0",
+    "webmscore": "1.2.1"
   }
 }

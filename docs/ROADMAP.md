@@ -8,13 +8,13 @@ Audit MuseScore reuse and dependencies; evaluate browser notation and audio libr
 Decided on 2026-12-25: the validation score will be a Chorus edition transcribed from the 1605 *Gradualia* print and published as MusicXML under CC0 1.0, with documented provenance and editorial policy; the Harry Boulton 2017 edition is a checking reference only.
 
 ## 1 — Trainer MVP
-Import a supported MusicXML score; open a bundled score by URL; open a MusicXML or MXL file chosen from the user's device, processed locally and never uploaded; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
+Import a supported MusicXML score; open a bundled score by URL; open a MusicXML or MXL file chosen from the user's device, processed locally and never uploaded; proposed: open a `.mscz` file by converting it to MusicXML with webmscore, loaded only when needed, if files from current MuseScore 4 versions load correctly; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
 
 ## 2 — Flow Mode (first public release requirement)
 Continuous horizontal notation, fixed playhead, active note/rest and lyric highlighting, selected voice emphasis, full-score and individual-part views. Verify visual/audio synchronization and mobile performance. Add offline caching and shareable rehearsal settings. Release only after core mobile rehearsal works reliably.
 
 ## 3 — Library and compatibility
-Expand legally redistributable repertoire with provenance metadata. Improve MusicXML coverage and investigate MSCX/MSCZ support. Add search and filters.
+Expand legally redistributable repertoire with provenance metadata. Improve MusicXML coverage and MSCX/MSCZ support (native reading or the official MuseScore web build, if it gains a usable API). Add search and filters.
 
 ## 4 — Optional vocal training
 Listen, Sing Along and Challenge modes; opt-in local pitch/rhythm feedback, calibration and accessible noncompetitive feedback.

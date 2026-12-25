@@ -8,7 +8,7 @@ Date of the checks: 2026-12-25. Versions are the npm `latest` tags on that date.
 - **Notation:** prefer **Verovio** (LGPL-3.0-only) behind a renderer adapter, with **OpenSheetMusicDisplay** (BSD-3-Clause) as the lighter fallback. Verovio gives a built-in note-time map, a one-line horizontal layout and deterministic note IDs, which is most of what Flow Mode needs. Its cost is size (about 3.5 MB gzipped). Decide with a browser measurement on a mid-range Android phone in Stage 1 (see "Decision gates").
 - **Audio:** use the **Web Audio API directly** with our own look-ahead scheduler and a small sampler (`AudioBufferSourceNode` with loop points, one `GainNode` per part). Start with the Apache-2.0 **SONiVOX EAS** SoundFont presets "Choir Aahs" and "Voice Oohs". Keep `spessasynth_lib` (Apache-2.0) as the candidate if a full SoundFont synth is needed. Tone.js is not needed.
 - **Parsing and model:** write our own MusicXML importer (supported subset) into the canonical model below. Renderers and audio read the model; neither owns it.
-- **MuseScore:** no code reuse for the MVP. GPL-3.0 terms are compatible, but the code is C++ tied to Qt, and its web build is labelled experimental for internal use. Revisit for MSCX/MSCZ import in Stage 3.
+- **MuseScore:** two browser builds exist. **webmscore** (LibreScore, MuseScore 4.0 compiled to WebAssembly, last release January 2023) opens `.mscz`, draws pages with MuseScore's own engraving and converts to MusicXML; tested here, it gives no per-note IDs or times (only bar positions), no one-line layout and only a mixed audio stream, at about 6.8 MB gzipped. The **official MuseScore web build** (`app-web` in the MuseScore repository) is the whole MuseScore Studio app running in the browser, marked experimental for internal use, with no published package. Neither can replace Verovio for Flow Mode today. Proposal: open `.mscz` files in Stage 1 by converting them to MusicXML with webmscore, loaded only when a user opens such a file, after testing files saved by current MuseScore 4 versions.
 - **Ave Verum Corpus:** the maintainer chose on 2026-12-25 to make a **Chorus edition transcribed from the original 1605 print (Gradualia)** and publish it as MusicXML under CC0 1.0 (chosen the same day), and to let users **open their own MusicXML files locally**. The 2017 PDF edition by Harry Boulton is used only as a reference for checking notes and text. No score was added in this PR.
 
 ## Method
@@ -69,10 +69,55 @@ Singing synthesis is not required for Stage 1 and was not evaluated.
 
 Read from `github.com/musescore/MuseScore`, branch `main`, on 2026-12-25 (no commit pinned; pin one before any reuse).
 
-- License: GNU GPL version 3 ("version 3 as published by the Free Software Foundation", no "or later"), with a font exception; compatible with Chorus' GPL-3.0. Leland font: SIL OFL 1.1.
-- Build: C++ with CMake and Qt 6 (`include(SetupQt6)`); the engraving module links Qt Quick when Qt support is on. Modules include a MusicXML importer and an MNX importer.
-- `MUSESCORE_BUILD_CONFIGURATION` lists `app-web` as "for web app (experimental for internal use)". A supported WebAssembly build for third parties was not found.
-- Conclusion: porting engraving or playback is out of MVP scope. Reading MSCX (uncompressed XML) with our own importer, using MuseScore's format as a reference, is the likely Stage 3 path. Any copied code would bring GPL obligations, which we already meet, plus notice and provenance tracking.
+- License: GNU GPL version 3 ("version 3 as published by the Free Software Foundation", no "or later"), with a font exception; compatible with Chorus' GPL-3.0. New files carry `SPDX-License-Identifier: GPL-3.0-only`. Leland font: SIL OFL 1.1.
+- Build: C++ with CMake and Qt 6; the engraving module links Qt Quick when Qt support is on. Modules include MusicXML and MNX importers.
+
+## MuseScore in the browser
+
+The maintainer wants to open `.mscz` files in the app and to use MuseScore to draw the score. Two web builds were found.
+
+### Official MuseScore web build (`app-web`)
+
+Found in the MuseScore repository, not as a separate project:
+
+- `CMakeLists.txt` lists the build configuration `app-web` as "for web app (experimental for internal use)". `SetupConfigure.cmake` turns it into a WebAssembly build of the full MuseScore Studio application (app shell, palettes, properties panel, project and audio modules), with audio running in an AudioWorklet on a single thread.
+- `src/app/webapi_export.cpp` exports three C functions to JavaScript: `load`, `addSoundFont` and `startAudioProcessing`. The JavaScript wrapper `src/web/appjs/distr/muapi.js` offers `loadScoreFile`, `loadScoreData`, `startAudioProcessing` and callbacks `onProjectSaved` and `onFileExported`, with a default sound font `MS Basic.sf3`.
+- What it is: the MuseScore editor itself running in a browser page, drawn by Qt. It is not a library that returns SVG or note timings for another app.
+- Not found: a published package or release, its download size, mobile support or a public roadmap. It could not be built or run in the research environment. Its terms would be GPL-3.0-only like the rest of MuseScore.
+
+### webmscore (LibreScore)
+
+- npm `webmscore` 1.2.1, license field "GPL", released 2023-01-24; the changelog says 1.0.0 (2023-01-13) is "built based on MuseScore 4.0". No release since then on npm.
+- Size: `webmscore.lib.wasm` 9.2 MB (3.1 MB gzipped) plus `webmscore.lib.data` 4.1 MB (3.7 MB gzipped, bundled fonts), about 6.8 MB gzipped in total. Runs in a Web Worker in browsers.
+- API: load `mscz`, `mscx`, MusicXML, MIDI and Guitar Pro; export SVG, PNG or PDF per page, MusicXML, MSCZ, MIDI and audio; `measurePositions()` and `segmentPositions()` give element boxes and times in ms; `synthAudio()` streams synthesized audio after a sound font is loaded.
+- Tested with the fixture in Node.js (`research/stage0/spike-webmscore.mjs`):
+  - Loads in about 0.5 s; one page; 27 notes and 24 syllables drawn as `<path class="Note">` and `class="Lyrics"` elements **with no IDs**.
+  - `measurePositions()` works and respects the tempo change (bars at 0, 3 333, 6 667 and 10 667 ms).
+  - `segmentPositions()` **crashed** ("null function or function signature mismatch").
+  - `synthAudio()` with the SONiVOX sound font produced one mixed stream of 17.67 s (score plus release tail). The API has no per-part volume, mute or solo.
+  - MusicXML to MSCZ to MusicXML kept all 32 notes and rests, 24 syllables and the tie.
+- Not tested: `.mscz` files saved by MuseScore 4.1 or later (the file format has changed since 4.0), real browser and phone performance, and drawing parts separately via excerpts.
+
+### Comparison with Verovio
+
+| Need | Verovio 6.5.0 | webmscore 1.2.1 | Official `app-web` |
+|---|---|---|---|
+| Open `.mscz` | No | Yes (MuseScore 4.0 era) | Yes (it is MuseScore) |
+| Engraving quality | Good | MuseScore's own | MuseScore's own |
+| Note and syllable timing linked to drawn elements | Yes (timemap, IDs) | No: bar level only; segment level crashed | Not exposed |
+| One-line layout for Flow Mode | Yes (`breaks: "none"`) | No (pages only) | No |
+| Per-part audio control | n/a (our own audio) | No (one mixed stream) | Inside the editor only |
+| Size, gzipped | about 3.5 MB | about 6.8 MB | unknown |
+| Maintenance | Active (6.5.0) | No npm release since January 2023 | Active, experimental, internal |
+| License | LGPL-3.0-only | GPL | GPL-3.0-only |
+
+### Recommendation
+
+- Keep Verovio (or OSMD) for Flow Mode and highlighting, because only it links each note and syllable to its drawing and time.
+- Open `.mscz` in Stage 1 through conversion: load webmscore only when the user opens a `.mscz`, convert it to MusicXML with `saveXml()`, then use the normal importer. The 6.8 MB download is paid only by users who need it. Gate: files saved by current MuseScore 4 versions must load correctly; if they do not, keep `.mscz` for later and ask users to export MusicXML from MuseScore.
+- Optionally, a later page view could show webmscore's SVG pages for MuseScore-identical printing, with highlighting by bar only.
+- Watch the official `app-web` build; if MuseScore publishes it with an API for SVG and note timings, re-evaluate.
+- Porting MuseScore's C++ engraving or playback into Chorus stays out of scope.
 
 ## Ave Verum Corpus edition
 
@@ -153,7 +198,7 @@ Browser and device tests (manual checklist first, automated later):
 
 ## Decision gates for the maintainer
 
-1. Approve Verovio as the first renderer, or ask for OSMD first. Gate: if Verovio's first load on the test phone is unacceptable, switch to OSMD behind the same adapter.
+1. Approve Verovio as the first renderer, or ask for OSMD first, and approve opening `.mscz` in Stage 1 through webmscore conversion (see "MuseScore in the browser"). Gate: if Verovio's first load on the test phone is unacceptable, switch to OSMD behind the same adapter.
 2. Approve the own-scheduler Web Audio design and the SONiVOX sound set.
 3. Agree on the editorial policy for the Chorus edition of Ave Verum (CC0 1.0, decided) before transcription starts.
 4. Approve the canonical model as the Stage 1 starting point.
@@ -163,3 +208,4 @@ Browser and device tests (manual checklist first, automated later):
 - Real browser rendering, mobile performance and audio of any library.
 - Availability and terms of a 1605 *Gradualia* facsimile; CPDL licenses and files; FluidR3_GM and MuseScore_General licenses; fonts embedded in Verovio.
 - spessasynth_lib future-time scheduling; alphaTab horizontal layout.
+- webmscore with `.mscz` files from MuseScore 4.1 or later, in a browser and on phones; the official `app-web` build (not built or run).

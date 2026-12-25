@@ -14,6 +14,7 @@ npm ci
 npm run verovio
 npm run osmd
 npm run alphatab
+npm run webmscore -- path/to/soundfont.sf2   # sound font optional
 ```
 
 Tested with Node.js 22.24.0 on Linux on 2026-12-25. The OSMD spike runs in jsdom with fake canvas and text metrics, so it checks the API and data, not the visual layout. SVG output goes to `out/` (ignored by git).
@@ -23,3 +24,4 @@ Tested with Node.js 22.24.0 on Linux on 2026-12-25. The OSMD spike runs in jsdom
 - **Verovio 6.5.0:** loads in about 200 ms in Node; one horizontal system with `breaks: "none"`; 27 note glyphs, 24 syllables; 12 timemap entries; last event ends at 14 667 ms; `getElementsAtTime(2500)` returns sounding notes and rests; note IDs are identical across loads with `xmlIdSeed: 1`.
 - **OpenSheetMusicDisplay 3.0.0:** renders both page and single-staffline modes without errors; the cursor visits 11 onsets; all 32 note and rest glyphs return an SVG group.
 - **alphaTab 1.9.0:** imports 4 tracks with correct MIDI pitches and lyrics, tempo automations 72 (bar 1) and 60 (bar 3), and generates MIDI events.
+- **webmscore 1.2.1:** loads in about 0.5 s; one page; 27 note and 24 lyric elements without IDs; bar times 0, 3 333, 6 667, 10 667 ms; `segmentPositions()` crashes; with the SONiVOX sound font, one mixed audio stream of 17.67 s; MusicXML to MSCZ to MusicXML keeps notes, lyrics and the tie. Needs the fetch and navigator shims at the top of the script under Node 22.

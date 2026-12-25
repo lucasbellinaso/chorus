@@ -6,7 +6,7 @@ Status: preliminary design; no implementation or dependency selection approved. 
 Static HTML/CSS/JavaScript or compiled TypeScript on GitHub Pages. PWA manifest and service worker for explicitly cached scores and assets. No mandatory backend. Use relative paths compatible with repository-based hosting. Keep offline behavior and cache updates testable.
 
 ## Layers
-1. Import adapters: MusicXML first, from bundled scores or from a file the user opens on their device (read locally, never uploaded); compressed MusicXML and MSCX/MSCZ later after format and license review.
+1. Import adapters: MusicXML first, from bundled scores or from a file the user opens on their device (read locally, never uploaded); compressed MusicXML next; MSCZ proposed through on-demand conversion to MusicXML with webmscore (see RESEARCH-STAGE0.md), native MSCX/MSCZ later after format review.
 2. Canonical score model: parts, staves, voices, measures, pitch, duration, rests, ties, lyrics, tempo, meter and repeat/navigation information. Stable IDs connect notation to playback events.
 3. Playback timeline: expand supported repeats, resolve tempo changes and schedule events using a shared musical clock. Preserve independent voice rhythms and sustained notes.
 4. Audio: Web Audio API, shared AudioContext, per-part gain/mute/solo and optional stereo panning. Start with simple licensed instrumental sounds; singing synthesis is not required.
