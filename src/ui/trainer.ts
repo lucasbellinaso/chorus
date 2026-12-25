@@ -1,15 +1,26 @@
-// Trainer page: loads a score, plays it and shows the per-voice mixer.
-// Notation and the full rehearsal controls arrive in later PRs.
-import type { AudioBackend } from '../audio/player';
+// Trainer page: opens a score (bundled or from the device), draws it, plays
+// it and offers the rehearsal controls: position, tempo, passage loop, voice
+// selection and the per-voice mixer. Audio timing lives in the Player; this
+// module only reads its position to update the page.
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
-import { Player } from '../audio/player';
+import { Player, type AudioBackend } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
-import { ImportError, openScore } from '../import';
+import { ImportError, detectFormat, openScore } from '../import';
 import type { NotationView } from '../notation/osmd-view';
 import type { Score } from '../model/score';
-import { buildTimeline, eventsAt, measureInstanceAt, type PlaybackTimeline } from '../timeline/timeline';
+import {
+  buildTimeline,
+  eventStartMs,
+  eventsAt,
+  loopRangeForMeasures,
+  measureInstanceAt,
+  type PlaybackTimeline,
+} from '../timeline/timeline';
+import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
+const SELECTED_GAIN = 1;
+const OTHER_GAIN = 0.3;
 
 interface State {
   score?: Score;
@@ -17,7 +28,13 @@ interface State {
   player?: Player;
   view?: NotationView;
   mix: Record<string, PartMix>;
+  voice: string | null;
+  tempo: number; // percent
+  loop: { from: number; to: number; on: boolean }; // measure indices
+  scorePath?: string; // bundled score path, kept in the address
+  isDemo: boolean;
   starting: boolean;
+  seeking: boolean;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, text?: string): HTMLElementTagNameMap[K] {
@@ -42,26 +59,74 @@ export interface Trainer {
   refresh(): void;
 }
 
-export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isDemo: boolean; backend?: () => Promise<AudioBackend> }): Trainer {
-  const state: State = { mix: {}, starting: false };
+export interface TrainerOptions {
+  /** Page address query string, for score, voice, tempo and loop. */
+  search: string;
+  backend?: () => Promise<AudioBackend>;
+  /** Called with a new query string when settings change. */
+  onSettingsChange?: (search: string) => void;
+}
+
+export function mountTrainer(root: HTMLElement, options: TrainerOptions): Trainer {
+  const initial = parseSettings(options.search);
+  const state: State = {
+    mix: {},
+    voice: null,
+    tempo: initial.tempo ?? 100,
+    loop: { from: 0, to: 0, on: false },
+    isDemo: !initial.score,
+    starting: false,
+    seeking: false,
+  };
+  let pending: RehearsalSettings | undefined = initial; // applied once the score loads
   const createBackend = options.backend ?? (async () => (await import('../audio/tone-backend')).createToneBackend());
 
+  // ---- Elements -----------------------------------------------------------
   const header = el('section', { class: 'score-header' });
   const title = el('h1', { class: 'score-title' });
   const byline = el('p', { class: 'score-byline' });
   const notice = el('p', { class: 'notice' });
-  header.append(title, byline, notice);
+  const openRow = el('div', { class: 'open-row' });
+  const fileInput = el('input', { type: 'file', accept: '.musicxml,.xml,.mxl,.mscz,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml', class: 'visually-hidden', id: 'file-input' });
+  const openLabel = el('label', { for: 'file-input', class: 'button' });
+  const openHint = el('span', { class: 'hint' });
+  openRow.append(fileInput, openLabel, openHint);
+  const status = el('p', { class: 'status', role: 'status' });
+  header.append(title, byline, notice, openRow, status);
+
+  const voiceSection = el('section', { class: 'voice-picker' });
+  const voiceLabel = el('strong', { id: 'voice-label' });
+  const voiceButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'voice-label' });
+  const voiceHint = el('p', { class: 'hint' });
+  voiceSection.append(voiceLabel, voiceButtons, voiceHint);
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });
   const sheet = el('div', { class: 'sheet' });
   notation.append(notationStatus, sheet);
 
-  const transport = el('section', { class: 'transport' });
-  const playButton = el('button', { class: 'play', type: 'button' });
-  const stopButton = el('button', { type: 'button' });
-  const position = el('output', { class: 'position', 'aria-live': 'off' });
-  transport.append(stopButton, playButton, position);
+  const practice = el('section', { class: 'panel practice' });
+  const practiceTitle = el('h2');
+  const tempoRow = el('div', { class: 'row' });
+  const tempoLabel = el('label', { for: 'tempo' });
+  const tempoValue = el('output', { for: 'tempo', class: 'value' });
+  tempoRow.append(tempoLabel, tempoValue);
+  const tempoInput = el('input', { type: 'range', id: 'tempo', min: String(TEMPO_MIN), max: '150', step: '5' });
+  const tempoEnds = el('div', { class: 'row hint' });
+  const tempoSlower = el('span');
+  const tempoReset = el('button', { type: 'button', class: 'link' });
+  const tempoFaster = el('span');
+  tempoEnds.append(tempoSlower, tempoReset, tempoFaster);
+  const loopLabel = el('strong', { class: 'loop-label' });
+  const loopRow = el('div', { class: 'loop-row' });
+  const loopFromLabel = el('label', { for: 'loop-from' });
+  const loopFrom = el('select', { id: 'loop-from' });
+  const loopToLabel = el('label', { for: 'loop-to' });
+  const loopTo = el('select', { id: 'loop-to' });
+  const loopToggle = el('button', { type: 'button', class: 'toggle', 'aria-pressed': 'false' });
+  loopRow.append(loopFromLabel, loopFrom, loopToLabel, loopTo, loopToggle);
+  const loopStatus = el('p', { class: 'hint', 'aria-live': 'polite' });
+  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, loopLabel, loopRow, loopStatus);
 
   const mixer = el('section', { class: 'panel mixer' });
   const mixerTitle = el('h2');
@@ -69,17 +134,104 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
   const soundNote = el('p', { class: 'hint' });
   mixer.append(mixerTitle, mixerRows, soundNote);
 
-  const status = el('p', { class: 'status', role: 'status' });
-  root.replaceChildren(header, status, notation, transport, mixer);
+  // Fixed bar at the bottom of the screen with the controls used while singing.
+  const bar = el('section', { class: 'transport-bar' });
+  const seekRow = el('div', { class: 'seek-row' });
+  const seek = el('input', { type: 'range', min: '0', max: '0', step: '10', value: '0', class: 'seek' });
+  const position = el('output', { class: 'position' });
+  seekRow.append(seek, position);
+  const measureLabel = el('span', { class: 'measure-label' });
+  const info = el('div', { class: 'bar-info' });
+  info.append(measureLabel, position);
+  seekRow.replaceChildren(seek, info);
+  const buttons = el('div', { class: 'transport' });
+  const stopButton = el('button', { type: 'button' });
+  const playButton = el('button', { class: 'play', type: 'button' });
+  const loopQuick = el('button', { type: 'button', class: 'toggle', 'aria-pressed': 'false' });
+  buttons.append(stopButton, playButton, loopQuick);
+  bar.append(seekRow, buttons);
 
+  root.replaceChildren(header, voiceSection, notation, practice, mixer, bar);
+  document.body.classList.add('has-transport-bar');
+
+  // ---- Mix and voice ------------------------------------------------------
   function getMix(partId: string): PartMix {
     return state.player?.getMix(partId) ?? state.mix[partId] ?? { ...DEFAULT_MIX };
   }
 
-  function setMix(partId: string, change: Partial<PartMix>): void {
+  function setMix(partId: string, change: Partial<PartMix>, render = true): void {
     state.mix[partId] = { ...getMix(partId), ...change };
     state.player?.setMix(partId, change);
+    if (render) renderMixer();
+  }
+
+  function selectVoice(partId: string | null): void {
+    state.voice = partId;
+    for (const part of state.score?.parts ?? []) {
+      const gain = partId === null ? DEFAULT_MIX.gain : part.id === partId ? SELECTED_GAIN : OTHER_GAIN;
+      setMix(part.id, { gain }, false);
+    }
+    state.view?.emphasizePart(partId);
     renderMixer();
+    renderVoices();
+    saveSettings();
+  }
+
+  // ---- Tempo and loop -----------------------------------------------------
+  function setTempo(percent: number): void {
+    state.tempo = Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, Math.round(percent)));
+    state.player?.setTempo(state.tempo / 100);
+    renderPractice();
+    saveSettings();
+  }
+
+  function applyLoop(): void {
+    const { timeline, loop } = state;
+    loopStatus.textContent = '';
+    if (!timeline) return;
+    if (!loop.on) {
+      state.player?.setLoop(null);
+      return;
+    }
+    const range = loopRangeForMeasures(timeline, loop.from, loop.to);
+    if (!range) {
+      loopStatus.textContent = t('loop.invalid');
+      state.player?.setLoop(null);
+      return;
+    }
+    state.player?.setLoop(range);
+  }
+
+  function setLoop(change: Partial<State['loop']>): void {
+    state.loop = { ...state.loop, ...change };
+    applyLoop();
+    renderPractice();
+    renderTransport();
+    saveSettings();
+  }
+
+  function saveSettings(): void {
+    if (!options.onSettingsChange || !state.score) return;
+    const measures = state.score.measures;
+    const settings: RehearsalSettings = { tempo: state.tempo };
+    if (state.scorePath && !state.isDemo) settings.score = state.scorePath;
+    if (state.voice) settings.voice = state.voice;
+    if (state.loop.on) settings.loop = { from: measures[state.loop.from]?.number ?? '', to: measures[state.loop.to]?.number ?? '' };
+    options.onSettingsChange(serializeSettings(settings, location.search));
+  }
+
+  // ---- Rendering ----------------------------------------------------------
+  function renderVoices(): void {
+    const parts = state.score?.parts ?? [];
+    voiceSection.hidden = parts.length === 0;
+    const choices: Array<{ id: string | null; label: string }> = [{ id: null, label: t('voice.all') }, ...parts.map((p) => ({ id: p.id, label: p.name }))];
+    voiceButtons.replaceChildren(
+      ...choices.map((choice) => {
+        const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.voice === choice.id) }, choice.label);
+        button.addEventListener('click', () => selectVoice(choice.id));
+        return button;
+      }),
+    );
   }
 
   function renderMixer(): void {
@@ -89,15 +241,9 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
         const mix = getMix(part.id);
         const row = el('div', { class: 'mixer-row' });
         const name = el('span', { class: 'part-name' }, part.name);
-        const slider = el('input', {
-          type: 'range',
-          min: '0',
-          max: '100',
-          step: '1',
-          value: String(Math.round(mix.gain * 100)),
-          'aria-label': t('mixer.volume', { part: part.name }),
-        });
-        slider.addEventListener('input', () => setMix(part.id, { gain: Number(slider.value) / 100 }));
+        const slider = el('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(mix.gain * 100)), 'aria-label': t('mixer.volume', { part: part.name }) });
+        slider.addEventListener('input', () => setMix(part.id, { gain: Number(slider.value) / 100 }, false));
+        slider.addEventListener('change', () => renderMixer());
         const mute = el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(mix.mute), 'aria-label': t('mixer.muteLabel', { part: part.name }) }, t('mixer.mute'));
         mute.addEventListener('click', () => setMix(part.id, { mute: !getMix(part.id).mute }));
         const solo = el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(mix.solo), 'aria-label': t('mixer.soloLabel', { part: part.name }) }, t('mixer.solo'));
@@ -108,27 +254,81 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
     );
   }
 
+  function renderPractice(): void {
+    practiceTitle.textContent = t('practice.title');
+    tempoLabel.textContent = t('tempo.label');
+    tempoValue.textContent = t('tempo.value', { percent: state.tempo });
+    tempoInput.value = String(state.tempo);
+    tempoSlower.textContent = t('tempo.slower');
+    tempoFaster.textContent = t('tempo.faster');
+    tempoReset.textContent = t('tempo.reset');
+    tempoReset.disabled = state.tempo === 100;
+    loopLabel.textContent = t('loop.label');
+    loopFromLabel.textContent = t('loop.from');
+    loopToLabel.textContent = t('loop.to');
+    loopToggle.textContent = t('loop.toggle');
+    loopToggle.setAttribute('aria-pressed', String(state.loop.on));
+    const measures = state.score?.measures ?? [];
+    if (loopFrom.options.length !== measures.length) {
+      const options = () => measures.map((m) => el('option', { value: String(m.index) }, m.number || String(m.index + 1)));
+      loopFrom.replaceChildren(...options());
+      loopTo.replaceChildren(...options());
+    }
+    loopFrom.value = String(state.loop.from);
+    loopTo.value = String(state.loop.to);
+    practice.hidden = !state.score;
+  }
+
+  function renderTransport(): void {
+    const ready = !!state.timeline && !state.starting;
+    playButton.textContent = state.starting ? t('player.audioLoading') : state.player?.playing ? t('player.pause') : t('player.play');
+    playButton.disabled = !ready;
+    stopButton.textContent = t('player.stop');
+    stopButton.disabled = !state.timeline;
+    loopQuick.textContent = t('loop.toggle');
+    loopQuick.setAttribute('aria-pressed', String(state.loop.on));
+    loopQuick.disabled = !state.timeline;
+    seek.setAttribute('aria-label', t('seek.label'));
+    seek.max = String(Math.round(state.timeline?.durationMs ?? 0));
+    seek.disabled = !state.timeline;
+    renderPosition();
+  }
+
+  function currentMs(): number {
+    return state.player?.positionMs ?? Number(seek.value);
+  }
+
   function renderPosition(): void {
     const total = state.timeline?.durationMs ?? 0;
-    const current = state.player?.positionMs ?? 0;
-    position.textContent = t('player.position', { current: formatTime(Math.min(current, total)), total: formatTime(total) });
+    const current = Math.min(currentMs(), total);
+    position.textContent = t('player.position', { current: formatTime(current), total: formatTime(total) });
+    if (!state.seeking) seek.value = String(Math.round(current));
+    if (state.timeline && state.score) {
+      const instance = state.timeline.measures[measureInstanceAt(state.timeline, current)];
+      const measure = instance ? state.score.measures[instance.measureIndex] : undefined;
+      measureLabel.textContent = measure ? t('measure.current', { number: measure.number || String(measure.index + 1) }) : '';
+    }
   }
 
   function renderStatic(): void {
     title.textContent = state.score?.title || (state.score ? '' : t('score.loading'));
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
-    notice.textContent = options.isDemo ? t('score.demoNotice') : '';
-    notice.hidden = !options.isDemo;
-    playButton.textContent = state.starting ? t('player.audioLoading') : state.player?.playing ? t('player.pause') : t('player.play');
-    playButton.disabled = !state.timeline || state.starting;
-    stopButton.textContent = t('player.stop');
-    stopButton.disabled = !state.timeline;
+    notice.textContent = state.isDemo ? t('score.demoNotice') : '';
+    notice.hidden = !state.isDemo;
+    openLabel.textContent = t('open.button');
+    openHint.textContent = t('open.hint');
+    voiceLabel.textContent = t('voice.label');
+    voiceHint.textContent = t('voice.hint');
     mixerTitle.textContent = t('mixer.title');
     soundNote.textContent = t('player.soundNote');
-    renderPosition();
+    mixer.hidden = !state.score;
+    renderVoices();
+    renderPractice();
+    renderTransport();
     renderMixer();
   }
 
+  // ---- Playback loop ------------------------------------------------------
   let lastMeasure = -1;
   function renderHighlight(): void {
     const { timeline, player, view } = state;
@@ -154,7 +354,7 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
     if (state.player?.playing) frame = requestAnimationFrame(tick);
     else {
       frame = 0;
-      renderStatic();
+      renderTransport();
     }
   }
 
@@ -163,22 +363,26 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
     const player = new Player(await createBackend());
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
+    player.setTempo(state.tempo / 100);
     player.onEnd(() => {
-      renderStatic();
+      renderTransport();
       renderHighlight();
     });
     state.player = player;
+    applyLoop();
+    const start = Number(seek.value);
+    if (start > 0) player.seek(start);
     return player;
   }
 
-  playButton.addEventListener('click', async () => {
+  async function togglePlay(): Promise<void> {
     if (!state.timeline) return;
     try {
       if (state.player?.playing) {
         state.player.pause();
       } else {
         state.starting = !state.player;
-        renderStatic();
+        renderTransport();
         const player = await ensurePlayer();
         await player.play();
         state.starting = false;
@@ -189,32 +393,118 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
       state.starting = false;
       status.textContent = t('error.audio');
     }
-    renderStatic();
-  });
+    renderTransport();
+  }
 
+  function seekTo(ms: number): void {
+    seek.value = String(Math.round(ms));
+    state.player?.seek(ms);
+    renderPosition();
+    renderHighlight();
+  }
+
+  // ---- Events -------------------------------------------------------------
+  playButton.addEventListener('click', () => void togglePlay());
   stopButton.addEventListener('click', () => {
     state.player?.stop();
-    renderStatic();
+    seek.value = String(state.player ? Math.round(state.player.positionMs) : 0);
+    renderTransport();
     renderHighlight();
   });
+  seek.addEventListener('pointerdown', () => (state.seeking = true));
+  seek.addEventListener('input', () => {
+    state.seeking = true;
+    seekTo(Number(seek.value));
+  });
+  seek.addEventListener('change', () => {
+    state.seeking = false;
+    seekTo(Number(seek.value));
+  });
+  tempoInput.addEventListener('input', () => setTempo(Number(tempoInput.value)));
+  tempoReset.addEventListener('click', () => setTempo(100));
+  loopFrom.addEventListener('change', () => {
+    const from = Number(loopFrom.value);
+    setLoop({ from, to: Math.max(from, state.loop.to) });
+  });
+  loopTo.addEventListener('change', () => setLoop({ to: Number(loopTo.value) }));
+  const toggleLoop = () => setLoop({ on: !state.loop.on });
+  loopToggle.addEventListener('click', toggleLoop);
+  loopQuick.addEventListener('click', toggleLoop);
 
-  async function load(): Promise<void> {
-    renderStatic();
+  sheet.addEventListener('click', (event) => {
+    const id = state.view?.eventAt(event.target);
+    if (!id || !state.timeline) return;
+    const ms = eventStartMs(state.timeline, id);
+    if (ms !== undefined) seekTo(ms);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.code !== 'Space' || event.repeat) return;
+    const target = event.target as HTMLElement | null;
+    if (target && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(target.tagName)) return;
+    event.preventDefault();
+    void togglePlay();
+  });
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
     try {
-      const response = await fetch(options.scoreUrl);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const { score, xml } = await openScore(bytes, options.scoreUrl);
+      if (detectFormat(bytes, file.name) === 'mscz') {
+        status.textContent = t('open.msczLater');
+        return;
+      }
+    } catch {
+      /* openScore reports the error below */
+    }
+    await loadBytes(bytes, file.name, { isDemo: false });
+  });
+
+  // ---- Loading ------------------------------------------------------------
+  async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string }): Promise<void> {
+    try {
+      const { score, xml } = await openScore(bytes, name);
+      state.player?.stop();
+      seek.value = '0';
       state.score = score;
       state.timeline = buildTimeline(score);
+      state.isDemo = info.isDemo;
+      state.scorePath = info.scorePath;
+      state.mix = {};
+      state.voice = null;
+      state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
+      applyPending(score);
+      state.player?.load(state.timeline, score.parts);
+      for (const part of score.parts) state.player?.setMix(part.id, state.mix[part.id] ?? { ...DEFAULT_MIX });
+      applyLoop();
       status.textContent = '';
       renderStatic();
       await showNotation(xml, score);
+      renderHighlight();
+      saveSettings();
     } catch (error) {
       console.error(error);
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
+      renderStatic();
     }
-    renderStatic();
+  }
+
+  /** Applies voice and loop from the address once, to the first score that loads. */
+  function applyPending(score: Score): void {
+    const settings = pending;
+    pending = undefined;
+    if (!settings) return;
+    if (settings.voice && score.parts.some((p) => p.id === settings.voice)) {
+      state.voice = settings.voice;
+      for (const part of score.parts) state.mix[part.id] = { ...DEFAULT_MIX, gain: part.id === settings.voice ? SELECTED_GAIN : OTHER_GAIN };
+    }
+    if (settings.loop) {
+      const from = score.measures.findIndex((m) => m.number === settings.loop!.from);
+      const to = score.measures.findIndex((m) => m.number === settings.loop!.to);
+      if (from >= 0 && to >= from) state.loop = { from, to, on: true };
+    }
   }
 
   async function showNotation(xml: string, score: Score): Promise<void> {
@@ -223,13 +513,32 @@ export function mountTrainer(root: HTMLElement, options: { scoreUrl: string; isD
       const { NotationView } = await import('../notation/osmd-view');
       state.view ??= new NotationView(sheet);
       await state.view.load(xml, score);
-      notationStatus.textContent = '';
+      state.view.emphasizePart(state.voice);
+      notationStatus.textContent = t('notation.tapHint');
     } catch (error) {
       console.error(error);
       notationStatus.textContent = t('notation.error');
     }
   }
 
-  void load();
-  return { refresh: renderStatic };
+  async function loadUrl(path: string, isDemo: boolean): Promise<void> {
+    renderStatic();
+    try {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      await loadBytes(new Uint8Array(await response.arrayBuffer()), path, { isDemo, scorePath: path });
+    } catch (error) {
+      console.error(error);
+      status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
+      renderStatic();
+    }
+  }
+
+  void loadUrl(initial.score ?? DEMO_SCORE_URL, !initial.score);
+  return {
+    refresh: () => {
+      renderStatic();
+      if (state.view) notationStatus.textContent = t('notation.tapHint');
+    },
+  };
 }

@@ -60,6 +60,7 @@ export class NotationView {
   private osmd: Osmd | undefined;
   private score: Score | undefined;
   private map: RenderMap<Element> = { elements: new Map(), unmatched: 0 };
+  private owners = new Map<Element, string>();
   private active = new Set<string>();
   private emphasizedPart: string | null = null;
   private resizeObserver: ResizeObserver | undefined;
@@ -104,6 +105,8 @@ export class NotationView {
     this.lastWidth = this.container.clientWidth;
     this.osmd.render();
     this.map = buildRenderMap(this.score, collectGlyphs(this.osmd, this.octaveXmlDifference));
+    this.owners = new Map();
+    for (const [id, els] of this.map.elements) for (const el of els) this.owners.set(el, id);
     const previous = this.active;
     this.active = new Set();
     this.highlight(previous);
@@ -112,6 +115,17 @@ export class NotationView {
 
   get renderMap(): RenderMap<Element> {
     return this.map;
+  }
+
+  /** The event drawn at (or containing) a DOM node, e.g. the target of a tap. */
+  eventAt(node: EventTarget | null): string | undefined {
+    let el = node instanceof Element ? node : null;
+    while (el && el !== this.container) {
+      const id = this.owners.get(el);
+      if (id) return id;
+      el = el.parentElement;
+    }
+    return undefined;
   }
 
   /** Marks exactly these events as sounding. */
