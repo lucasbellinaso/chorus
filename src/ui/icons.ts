@@ -1,6 +1,6 @@
 // Transport icons drawn as simple inline SVG shapes (no icon library).
 // They inherit the button's text colour; buttons carry translated labels.
-export type IconName = 'play' | 'pause' | 'start' | 'prev' | 'next' | 'loop' | 'more' | 'settings' | 'close' | 'folder' | 'share' | 'download' | 'solo' | 'pdf';
+export type IconName = 'play' | 'pause' | 'start' | 'prev' | 'next' | 'loop' | 'more' | 'settings' | 'close' | 'folder' | 'share' | 'download' | 'solo' | 'pdf' | 'metronome';
 
 const PATHS: Record<IconName, string> = {
   play: '<path d="M8 5v14l11-7z"/>',
@@ -16,6 +16,7 @@ const PATHS: Record<IconName, string> = {
   download: '<path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4 3.3 3.3zM4 18h16v2H4z"/>',
   solo: '<path d="M3 7h18v1.5H3zM3 10.5h18V12H3zM3 14h18v1.5H3zM9 3h2v11.2a3 3 0 1 1-2-2.8z"/>',
   pdf: '<path d="M6 2h8l5 5v15H6zM8 4v16h9V8h-4V4zM11.5 10h2v4.2l1.6-1.6 1.4 1.4-4 4-4-4 1.4-1.4 1.6 1.6z"/>',
+  metronome: '<path d="M9 3h6l4 18H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 16 17.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16" r="1.8"/><path d="M6 18h12v2H6z"/>',
   loop: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"/>',
 };
 
