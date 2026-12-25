@@ -328,23 +328,3 @@ export function activeEventsUntil(timeline: PlaybackTimeline, ms: number): { eve
   }
   return { events, fromMs, untilMs };
 }
-
-/**
- * Count-in before playing from ms: one measure of clicks in the meter and
- * tempo of the measure being started, as offsets in real seconds at this
- * rehearsal tempo factor. Also returns its total length.
- */
-export function countIn(timeline: PlaybackTimeline, ms: number, tempoFactor: number): { clicks: Array<{ offsetSec: number; accent: boolean }>; durationSec: number } {
-  const instance = measureInstanceAt(timeline, ms);
-  // Meter and tempo from the first full measure from here (a pickup has
-  // fewer beats than the meter counts in).
-  const firstFull = timeline.beats.find((b) => b.instance >= instance && b.accent)?.instance ?? instance;
-  const sample = timeline.beats.filter((b) => b.instance === firstFull);
-  let beatMs = 1000;
-  if (sample.length >= 2) beatMs = sample[1]!.startMs - sample[0]!.startMs;
-  else if (sample.length === 1) beatMs = (timeline.measures[firstFull]?.endMs ?? 1000) - sample[0]!.startMs;
-  const count = Math.max(sample.length, 1);
-  const beatSec = beatMs / 1000 / tempoFactor;
-  const clicks = Array.from({ length: count }, (_, i) => ({ offsetSec: i * beatSec, accent: i === 0 }));
-  return { clicks, durationSec: count * beatSec };
-}

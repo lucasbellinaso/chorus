@@ -233,39 +233,23 @@ describe('metronome', () => {
     expect(click.volumeDb).toBeCloseTo(gainToDb(0.5), 6);
   });
 
-  it('counts in one bar before the music, at the rehearsal tempo', async () => {
-    const { transport, player, clicks, setClock, pendingAudio } = setup({ deferAudio: true });
-    player.setTempo(0.5);
-    setClock(10);
+  it('starts the music at once on play, with no click when the metronome is off', async () => {
+    const { transport, player, clicks, timeline } = setup();
     await player.play();
-    const countIn = clicks[1]!;
-    // 4/4 at quarter = 72, half speed: a beat lasts 2 × 60/72 s.
-    const beat = 2 * (60 / 72);
-    expect(countIn.clicks.map(([a]) => a)).toEqual([true, false, false, false]);
-    expect(countIn.clicks.map(([, t]) => t - countIn.clicks[0]![1])).toEqual([0, beat, 2 * beat, 3 * beat].map((x) => expect.closeTo(x, 6)));
-    expect(transport.startedAt).toBeCloseTo(countIn.clicks[0]![1] + 4 * beat, 6);
-    expect(player.countingIn).toBe(true);
-    expect(player.playing).toBe(true);
-    for (const fn of pendingAudio.splice(0)) fn(); // the count-in ends
-    expect(player.countingIn).toBe(false);
+    expect(transport.state).toBe('started');
+    expect(transport.startedAt).toBeUndefined(); // started now, not at a later audio time
+    expect(transport.ticks).toBe(0);
+    expect(clicks).toHaveLength(1); // only the metronome's own sound, created with the score
+    transport.fire(0, msToTicks(timeline.durationMs));
+    expect(clicks[0]!.clicks).toHaveLength(0);
   });
 
-  it('cancels the count-in on pause and keeps the position', async () => {
-    const { transport, player, clicks } = setup({ deferAudio: true });
+  it('pauses and resumes from the same place', async () => {
+    const { transport, player } = setup();
     player.seek(3333.333);
     await player.play();
     player.pause();
-    expect(clicks[1]!.disposed).toBe(true);
     expect(player.playing).toBe(false);
-    expect(transport.state).toBe('stopped');
     expect(transport.ticks).toBe(msToTicks(3333.333));
-  });
-
-  it('starts at once when the count-in is off', async () => {
-    const { transport, player, clicks } = setup();
-    player.setMetronome({ countIn: false });
-    await player.play();
-    expect(clicks).toHaveLength(1);
-    expect(transport.startedAt).toBeUndefined();
   });
 });
