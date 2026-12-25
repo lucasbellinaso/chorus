@@ -1,10 +1,17 @@
 // Score links: the MusicXML travels inside the link, after "#", compressed
-// with deflate and written in base64url. Browsers never send the part after
+// with deflate and written in base64 (+ and /, no padding). Browsers never send the part after
 // "#" to the server, so the score goes straight from the sender's phone to
 // the singer's without being stored or published by Chorus.
 import { ImportError } from '../import';
 
-export const LINK_PREFIX = 's1.';
+/**
+ * Current link format: "s2." then standard base64 (A–Z a–z 0–9 + /) without
+ * "=". The first format, "s1.", used base64url, whose "_" WhatsApp on the
+ * iPhone reads as italics inside the link and cuts the link there; s2 has no
+ * "_", "*" or "~". Links in either format still open.
+ */
+export const LINK_PREFIX = 's2.';
+const OLD_LINK_PREFIX = 's1.';
 /**
  * Longest link Chorus offers to share. WhatsApp is commonly said to accept
  * messages of up to 65 536 characters; this keeps a wide margin under that
@@ -84,6 +91,18 @@ function streamOf(bytes: Uint8Array): ReadableStream<BufferSource> {
   });
 }
 
+/** Standard base64 without "=" padding: no character WhatsApp formats. */
+export function toLinkBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary).replace(/=+$/, '');
+}
+
+export function fromLinkBase64(text: string): Uint8Array {
+  if (!/^[A-Za-z0-9+/]*$/.test(text)) throw new ImportError('not-xml', 'bad link characters');
+  return fromBase64Url(text.replace(/\+/g, '-').replace(/\//g, '_'));
+}
+
 export function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -119,15 +138,18 @@ export function keepParts(xml: string, partIds: readonly string[]): string {
 export async function encodeScore(xml: string): Promise<string> {
   const bytes = new TextEncoder().encode(minifyMusicXml(xml));
   const compressed = await pump(streamOf(bytes).pipeThrough(new CompressionStream('deflate-raw')));
-  return LINK_PREFIX + toBase64Url(compressed);
+  return LINK_PREFIX + toLinkBase64(compressed);
 }
 
 /** Reads the MusicXML back from the text after "#". */
 export async function decodeScore(fragment: string): Promise<string> {
   const payload = fragment.startsWith('#') ? fragment.slice(1) : fragment;
-  if (!payload.startsWith(LINK_PREFIX)) throw new ImportError('not-xml', 'not a score link');
+  const current = payload.startsWith(LINK_PREFIX);
+  if (!current && !payload.startsWith(OLD_LINK_PREFIX)) throw new ImportError('not-xml', 'not a score link');
   try {
-    const bytes = fromBase64Url(payload.slice(LINK_PREFIX.length));
+    // Some apps hand over the fragment with %2B and %2F in place of + and /.
+    const body = payload.slice(LINK_PREFIX.length);
+    const bytes = current ? fromLinkBase64(body.replace(/%2B/gi, '+').replace(/%2F/gi, '/')) : fromBase64Url(body);
     const inflated = await pump(streamOf(bytes).pipeThrough(new DecompressionStream('deflate-raw')));
     return new TextDecoder().decode(inflated);
   } catch {
@@ -137,7 +159,8 @@ export async function decodeScore(fragment: string): Promise<string> {
 
 /** True when the address fragment carries a score. */
 export function hasScoreInFragment(hash: string): boolean {
-  return hash.replace(/^#/, '').startsWith(LINK_PREFIX);
+  const payload = hash.replace(/^#/, '');
+  return payload.startsWith(LINK_PREFIX) || payload.startsWith(OLD_LINK_PREFIX);
 }
 
 /**
