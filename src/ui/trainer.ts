@@ -20,12 +20,10 @@ import {
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { isVoiceOn, toggleVoice } from './voice-select';
+import { OTHER_GAIN, SELECTED_GAIN, isVoiceOn, shownPartIds, toggleVoice, voiceMix, type VoiceChoice } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
-const SELECTED_GAIN = 1;
-const OTHER_GAIN = 0.3;
 
 interface State {
   score?: Score;
@@ -284,15 +282,18 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     return state.voices.length ? [...state.voices, ...instrumentIds()] : null;
   }
 
-  /**
-   * Parts drawn (and put in the PDF): the chosen voices when only those are
-   * wanted (always for the PDF), otherwise every voice, plus the
-   * instruments when they are on; null when that is every part.
-   */
+  function voiceChoice(): VoiceChoice {
+    return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, onlyMine: state.onlyMine, instrumentsOn: state.instrumentsOn };
+  }
+
+  /** Parts drawn (forPdf: put in the PDF); null when that is every part. */
   function shownParts(forPdf = false): string[] | null {
-    const voices = (forPdf || state.onlyMine) && state.voices.length ? state.voices : voiceParts().map((p) => p.id);
-    const ids = [...voices, ...(state.instrumentsOn ? instrumentIds() : [])];
-    return ids.length === (state.score?.parts.length ?? 0) ? null : ids;
+    return shownPartIds(voiceChoice(), forPdf);
+  }
+
+  /** Voice volumes and mutes for the current choice (see voiceMix). */
+  function applyVoiceMix(): void {
+    for (const [id, mix] of Object.entries(voiceMix(voiceChoice()))) setMix(id, mix, false);
   }
 
   function setInstruments(on: boolean): void {
@@ -308,10 +309,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const all = voiceParts().map((p) => p.id);
     state.voices = partId === null ? [] : toggleVoice(state.voices, partId, all);
     if (state.voices.length === 0) state.onlyMine = false;
-    for (const part of voiceParts()) {
-      const gain = state.voices.length === 0 ? DEFAULT_MIX.gain : state.voices.includes(part.id) ? SELECTED_GAIN : OTHER_GAIN;
-      setMix(part.id, { gain }, false);
-    }
+    applyVoiceMix();
     state.player?.setLeadVoices(state.voices);
     state.view?.emphasizePart(emphasized());
     applyPartView();
@@ -807,6 +805,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   onlyMineButton.addEventListener('click', () => {
     state.onlyMine = !state.onlyMine;
+    applyVoiceMix();
+    renderMixer();
     applyPartView();
     renderVoices();
   });

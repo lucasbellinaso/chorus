@@ -23,7 +23,7 @@ export const en = {
   'voice.label': 'My voice',
   'voice.all': 'All',
   'voice.hint': 'Your voice is played louder and the others are dimmed in the score.',
-  'voice.onlyMine': 'Show only my voice in the score',
+  'voice.onlyMine': 'Show and play only my voice',
   'menu.label': 'Conductor tools',
   'menu.download': 'Download MusicXML',
   'settings.label': 'Rehearsal settings',
