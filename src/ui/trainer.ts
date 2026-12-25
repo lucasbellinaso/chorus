@@ -18,6 +18,7 @@ import {
   stepMeasure,
   type PlaybackTimeline,
 } from '../timeline/timeline';
+import { deviceLibrary, type SavedSong } from '../library/library';
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
@@ -49,6 +50,7 @@ interface State {
   originalXml?: string; // as opened, before any transposition
   transpose: number; // semitones, -12 to 12
   fromLink: boolean; // the score came from the address fragment
+  songId?: string; // its entry in Minhas músicas, when saved
   isDemo: boolean;
   starting: boolean;
   seeking: boolean;
@@ -131,6 +133,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // PDF of the chosen voices: beside the voices when upright; with the phone
   // held sideways the left column has no room for it, so it is here.
   const pdfItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item menu-sideways-only' });
+  // Minhas músicas at the top of the menu: the three songs used last (other
+  // than the one open), then the whole list, kept on this device.
+  const menuSongs = el('div', { class: 'menu-songs', role: 'group' });
+  const recentSongs = el('div', { class: 'menu-recent' });
+  const libraryItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', 'aria-controls': 'library-sheet' });
+  menuSongs.append(recentSongs, libraryItem);
   const menuTitle = el('p', { class: 'menu-heading menu-title' });
   const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   const openHint = el('span', { class: 'hint menu-hint' });
@@ -149,7 +157,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const layoutButtons = el('div', { role: 'group', 'aria-labelledby': 'layout-label', class: 'menu-group' });
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
-  menu.append(menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
+  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
   if (options.headerSlot) options.headerSlot.append(title, menuButton, menu, fileInput);
   else titleRow.append(title, menuButton, menu, fileInput);
   const sharePanel = el('div', { class: 'share-panel', hidden: '' });
@@ -222,6 +230,26 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   mixer.append(mixerTitle, mixerRows, soundNote);
   settingsSheet.append(settingsHead, practice, mixer);
 
+  // Minhas músicas: a sheet like the settings, one big row per song.
+  const librarySheet = el('section', { class: 'settings-sheet library-sheet', id: 'library-sheet', hidden: '', 'aria-labelledby': 'library-title' });
+  const libraryHead = el('div', { class: 'settings-head' });
+  const libraryTitle = el('h2', { id: 'library-title' });
+  const libraryClose = el('button', { type: 'button', class: 'icon-button' });
+  libraryHead.append(libraryTitle, libraryClose);
+  const libraryNote = el('p', { class: 'hint' });
+  const libraryList = el('ul', { class: 'library-list' });
+  librarySheet.append(libraryHead, libraryList, libraryNote);
+
+  // Asked when a new song opens from a link or a file: keep it on the phone?
+  // It sits over the bottom of the score and does not stop playback.
+  const savePrompt = el('div', { class: 'save-prompt', role: 'dialog', 'aria-live': 'polite', hidden: '' });
+  const savePromptText = el('p');
+  const saveYes = el('button', { type: 'button', class: 'button primary' });
+  const saveNo = el('button', { type: 'button', class: 'button' });
+  const savePromptButtons = el('div', { class: 'save-prompt-buttons' });
+  savePromptButtons.append(saveNo, saveYes);
+  savePrompt.append(savePromptText, savePromptButtons);
+
   // Fixed bar at the bottom of the screen with the controls used while singing.
   const bar = el('section', { class: 'transport-bar' });
   const seekRow = el('div', { class: 'seek-row' });
@@ -247,7 +275,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // while playing, measured over the last second.
   const debugFps = new URLSearchParams(options.search).get('debug') === 'fps';
   const fpsBox = el('div', { class: 'fps-box', 'aria-hidden': 'true' });
-  root.replaceChildren(header, voiceSection, notation, settingsSheet, bar, ...(debugFps ? [fpsBox] : []));
+  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, savePrompt, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -363,6 +391,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     applyPartView();
     renderMixer();
     renderVoices();
+    rememberChoices();
   }
 
   function applyPartView(): void {
@@ -512,6 +541,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       if (position > 0) seekTo(position);
       renderTranspose();
       renderTransport();
+      rememberChoices();
       await showNotation(xml, score);
       renderHighlight();
     } catch (error) {
@@ -724,6 +754,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     shareButton.disabled = !state.xml;
     menuItem(downloadItem, 'download', t('menu.download'));
     menuItem(pdfItem, 'pdf', t('pdf.label'));
+    menuSongs.setAttribute('aria-label', t('library.title'));
+    menuItem(libraryItem, 'library', recentSongs.childElementCount > 0 ? t('library.more') : t('library.button'));
+    libraryTitle.textContent = t('library.title');
+    setIcon(libraryClose, 'close', t('settings.close'));
+    libraryNote.textContent = t('library.note');
+    saveYes.textContent = t('library.save');
+    saveNo.textContent = t('library.notNow');
     pdfItem.disabled = !state.xml || makingPdf;
     downloadItem.disabled = !state.xml;
     shareNote.textContent = t('share.note');
@@ -969,6 +1006,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   // ⋮ menu: opens below its button; closes on choice, outside tap or Escape.
   function openMenu(): void {
+    void renderMenuSongs();
     menu.hidden = false;
     menuButton.setAttribute('aria-expanded', 'true');
     menu.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
@@ -1131,7 +1169,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   // ---- Loading ------------------------------------------------------------
-  async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean }): Promise<void> {
+  async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean; song?: SavedSong }): Promise<void> {
     try {
       const { score, xml } = await openScore(bytes, name);
       state.player?.stop();
@@ -1142,6 +1180,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.isDemo = info.isDemo;
       state.scorePath = info.scorePath;
       state.fromLink = info.fromLink ?? false;
+      state.songId = undefined;
       state.xml = xml;
       state.originalXml = xml;
       state.transpose = 0;
@@ -1163,6 +1202,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       await showNotation(xml, score);
       renderHighlight();
       saveSettings();
+      if (!info.isDemo) await rememberSong(score, xml, info.song);
+      else savePrompt.hidden = true;
     } catch (error) {
       console.error(error);
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
@@ -1209,6 +1250,156 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
 
+  // ---- Minhas músicas ------------------------------------------------------
+  const library = deviceLibrary();
+  let rememberTimer = 0;
+  /** Songs the singer answered "Agora não" for, in this visit. */
+  const declined = new Set<string>();
+  saveYes.addEventListener('click', async () => {
+    const id = savePrompt.dataset.songId;
+    savePrompt.hidden = true;
+    if (!id) return;
+    try {
+      await library.update(id, { saved: true });
+      status.textContent = t('library.saved');
+      window.setTimeout(() => {
+        if (status.textContent === t('library.saved')) status.textContent = '';
+      }, 4000);
+    } catch {
+      /* storage blocked */
+    }
+  });
+  saveNo.addEventListener('click', () => {
+    if (savePrompt.dataset.songId) declined.add(savePrompt.dataset.songId);
+    savePrompt.hidden = true;
+  });
+
+  /**
+   * Saves a score just opened (by link, file or from the list) and, when it
+   * was known, brings back the singer's voices, mode and key.
+   */
+  async function rememberSong(score: Score, xml: string, opened?: SavedSong): Promise<void> {
+    try {
+      const song = await library.remember({ title: score.title, composer: score.composer, xml });
+      state.songId = song.id;
+      void renderMenuSongs();
+      // A song new to the list, from a link or a file: ask once whether to keep it.
+      if (!song.saved && !opened && !declined.has(song.id)) {
+        savePromptText.textContent = t('library.savePrompt');
+        savePrompt.dataset.songId = song.id;
+        savePrompt.hidden = false;
+      } else savePrompt.hidden = true;
+      const saved = opened ?? song;
+      const singing = score.parts.filter((p) => p.kind !== 'instrument').map((p) => p.id);
+      const voices = saved.voices.filter((id) => singing.includes(id));
+      if (state.voices.length === 0 && voices.length > 0) {
+        state.voices = voices;
+        state.mode = saved.mode === 'none' ? 'highlight' : saved.mode;
+        applyVoiceChoice();
+      }
+      if (saved.transpose && saved.xml === xml) await setTranspose(saved.transpose);
+    } catch (error) {
+      console.warn('Minhas músicas: not saved', error); // storage blocked: the app still works
+    }
+  }
+
+  /** Records the voices, mode and key of the song in the list, shortly after a change. */
+  function rememberChoices(): void {
+    const id = state.songId;
+    if (!id) return;
+    window.clearTimeout(rememberTimer);
+    rememberTimer = window.setTimeout(() => {
+      void library.update(id, { voices: [...state.voices], mode: state.voices.length ? state.mode : 'none', transpose: state.transpose }).catch(() => undefined);
+    }, 400);
+  }
+
+  /** The three songs used last, other than the one open, as menu items. */
+  async function renderMenuSongs(): Promise<void> {
+    let songs: SavedSong[] = [];
+    try {
+      songs = (await library.recent()).filter((song) => song.id !== state.songId).slice(0, 3);
+    } catch {
+      /* storage blocked */
+    }
+    recentSongs.replaceChildren(
+      ...songs.map((song) => {
+        const item = el('button', { type: 'button', role: 'menuitem', class: 'menu-item menu-song' });
+        item.innerHTML = iconSvg('play');
+        const label = el('span', { class: 'menu-song-text' });
+        label.append(el('span', { class: 'menu-song-title' }, song.title || t('library.untitled')));
+        if (song.composer) label.append(el('span', { class: 'menu-song-meta' }, song.composer));
+        item.append(label);
+        item.addEventListener('click', () => {
+          closeMenu();
+          void openSong(song);
+        });
+        return item;
+      }),
+    );
+    menuItem(libraryItem, 'library', songs.length > 0 ? t('library.more') : t('library.button'));
+  }
+
+  async function renderLibrary(): Promise<void> {
+    let songs: SavedSong[] = [];
+    try {
+      songs = await library.list();
+    } catch {
+      /* storage blocked */
+    }
+    if (songs.length === 0) {
+      libraryList.replaceChildren(el('li', { class: 'library-empty' }, t('library.empty')));
+      return;
+    }
+    const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { day: 'numeric', month: 'short' });
+    libraryList.replaceChildren(
+      ...songs.map((song) => {
+        const open = el('button', { type: 'button', class: 'library-open' });
+        open.append(
+          el('span', { class: 'library-title' }, song.title || t('library.untitled')),
+          el('span', { class: 'library-meta' }, [song.composer, t('library.lastUsed', { date: date.format(song.lastUsed) })].filter(Boolean).join(' · ')),
+        );
+        if (song.id === state.songId) open.setAttribute('aria-current', 'true');
+        open.addEventListener('click', () => {
+          toggleLibrary(false);
+          void openSong(song);
+        });
+        const remove = el('button', { type: 'button', class: 'icon-button library-delete' });
+        setIcon(remove, 'trash', t('library.delete', { title: song.title || t('library.untitled') }));
+        remove.addEventListener('click', async () => {
+          if (!window.confirm(t('library.deleteConfirm', { title: song.title || t('library.untitled') }))) return;
+          await library.delete(song.id).catch(() => undefined);
+          if (state.songId === song.id) state.songId = undefined;
+          await renderLibrary();
+          await renderMenuSongs();
+        });
+        const row = el('li', { class: 'library-row' });
+        row.append(open, remove);
+        return row;
+      }),
+    );
+  }
+
+  async function openSong(song: SavedSong): Promise<void> {
+    renderStatic();
+    if (state.fromLink || hasScoreInFragment(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    await loadBytes(new TextEncoder().encode(song.xml), 'saved.musicxml', { isDemo: false, song });
+  }
+
+  function toggleLibrary(open = librarySheet.hidden): void {
+    librarySheet.hidden = !open;
+    if (open) {
+      settingsSheet.hidden = true;
+      renderTransport();
+      void renderLibrary();
+      libraryClose.focus();
+    }
+  }
+  libraryItem.addEventListener('click', () => {
+    closeMenu();
+    toggleLibrary(true);
+  });
+  libraryClose.addEventListener('click', () => toggleLibrary(false));
+
   async function loadUrl(path: string, isDemo: boolean): Promise<void> {
     renderStatic();
     try {
@@ -1239,7 +1430,27 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   if (options.hash && hasScoreInFragment(options.hash)) void loadFragment(options.hash);
-  else void loadUrl(initial.score ?? DEMO_SCORE_URL, !initial.score);
+  else if (initial.score) void loadUrl(initial.score, false);
+  else void openStart();
+
+  /**
+   * With no link: the song used last, with Minhas músicas over it when
+   * songs were saved; the demo only on a first visit.
+   */
+  async function openStart(): Promise<void> {
+    let last: SavedSong | undefined;
+    let saved = 0;
+    try {
+      [last] = await library.recent();
+      saved = (await library.list()).length;
+    } catch {
+      /* storage blocked */
+    }
+    if (!last) return loadUrl(DEMO_SCORE_URL, true);
+    // The list greets the singer, over the song used last.
+    await openSong(last);
+    if (saved > 0) toggleLibrary(true);
+  }
   return {
     refresh: () => {
       renderStatic();

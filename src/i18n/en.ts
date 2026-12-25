@@ -119,6 +119,19 @@ export const en = {
   'error.audio': 'Audio could not start on this device.',
   'error.audioBlocked': 'This browser did not let the sound start. Tap play again, or open Chorus in Chrome or another browser.',
   'error.animation': 'The score stopped following the music because of an error:',
+  'library.button': 'My songs',
+  'library.more': 'Other songs…',
+  'library.title': 'My songs',
+  'library.note': 'Songs are kept on this device only.',
+  'library.empty': 'No songs saved yet. When you open a song from a link or a file, you can save it here.',
+  'library.untitled': 'Untitled',
+  'library.lastUsed': 'opened {date}',
+  'library.delete': 'Delete {title}',
+  'library.deleteConfirm': 'Delete “{title}” from your songs?',
+  'library.savePrompt': 'Save this song on your phone?',
+  'library.save': 'Save',
+  'library.notNow': 'Not now',
+  'library.saved': 'Song saved on your phone, in My songs.',
 } as const;
 
 export type MessageKey = keyof typeof en;

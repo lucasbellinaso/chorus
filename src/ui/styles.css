@@ -382,3 +382,32 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   .header-slot .menu-button { flex: 1; min-width: 0; min-height: 0; height: var(--side-row); }
   .app-header .menu { top: auto; bottom: 0; left: calc(100% + 6px); right: auto; max-height: calc(100dvh - 12px); }
 }
+/* Minhas músicas: the songs used last at the top of the ⋮ menu, the full
+   list in a sheet, and the question to save a new song on the phone. */
+.menu-songs { border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 4px; }
+.menu-song .menu-song-text { display: flex; flex-direction: column; min-width: 0; }
+.menu-song-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-song-meta { font-size: 0.85rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.library-row { display: flex; gap: 6px; align-items: stretch; }
+.library-open {
+  flex: 1; min-width: 0; min-height: 56px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  padding: 6px 12px; border: 1px solid #cbd5df; border-radius: 9px; background: #fff; color: var(--ink); text-align: left; font-size: 1rem;
+}
+.library-open[aria-current='true'] { border-color: var(--go); border-width: 2px; }
+.library-title { font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-meta { font-size: 0.9rem; color: var(--muted); }
+.library-delete { flex: none; min-width: 56px; min-height: 56px; display: inline-flex; align-items: center; justify-content: center; }
+.library-empty { padding: 8px 0; }
+.save-prompt {
+  position: fixed; left: 8px; right: 8px; bottom: calc(var(--transport-height, 120px) + 8px); z-index: 16; max-width: 520px; margin: 0 auto;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); padding: 10px 12px;
+}
+.save-prompt p { margin: 0 0 8px; font-size: 1.05rem; font-weight: 600; }
+.save-prompt-buttons { display: flex; gap: 8px; }
+.save-prompt-buttons .button { flex: 1; justify-content: center; min-height: 48px; font-size: 1rem; }
+.save-prompt-buttons .primary { background: var(--go); border-color: var(--go); color: #fff; font-weight: 700; }
+.save-prompt[hidden] { display: none; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .save-prompt { left: calc(var(--side-width, 56px) + 8px); }
+}
