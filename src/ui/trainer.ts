@@ -143,13 +143,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // than the one open), then the whole list, kept on this device.
   const menuSongs = el('div', { class: 'menu-songs', role: 'group' });
   const recentSongs = el('div', { class: 'menu-recent' });
-  const libraryItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', 'aria-controls': 'library-sheet' });
+  const libraryItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header', 'aria-controls': 'library-sheet' });
   menuSongs.append(recentSongs, libraryItem);
-  const menuTitle = el('p', { class: 'menu-heading menu-title' });
-  const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
-  const openHint = el('span', { class: 'hint menu-hint' });
-  const shareButton = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
-  const downloadItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  const menuTitle = el('p', { class: 'menu-heading menu-title in-header' });
+  const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
+  const openHint = el('span', { class: 'hint menu-hint in-header' });
+  const shareButton = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
+  const downloadItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
   // Transposition for the conductor: half a tone down or up at a time, with
   // the resulting key; the shared link, PDF and MusicXML carry it.
   const transposeLabel = el('p', { class: 'menu-heading', id: 'transpose-label' });
@@ -164,7 +164,27 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
   menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
-  if (options.headerSlot) options.headerSlot.append(title, menuButton, menu, fileInput);
+  // On a computer the header has room: Minhas músicas and the conductor's
+  // tools sit in it as buttons, and the ⋮ menu keeps the rest (styles.css
+  // shows them only on a wide screen with a mouse).
+  const deskTools = el('div', { class: 'desk-tools' });
+  const deskButtons = [libraryItem, openItem, shareButton, downloadItem].map((item) => {
+    const button = el('button', { type: 'button', class: 'desk-tool' });
+    button.addEventListener('click', () => item.click());
+    deskTools.append(button);
+    return { button, item };
+  });
+  /** Copies each menu entry's icon, words and state onto its header button. */
+  function renderDeskTools(): void {
+    for (const { button, item } of deskButtons) {
+      button.innerHTML = item.innerHTML;
+      button.disabled = item.disabled;
+    }
+    // "Outras músicas…" in the menu is "Minhas músicas" here.
+    const library = deskButtons[0]!.button.querySelector('span');
+    if (library) library.textContent = t('library.button');
+  }
+  if (options.headerSlot) options.headerSlot.append(title, deskTools, menuButton, menu, fileInput);
   else titleRow.append(title, menuButton, menu, fileInput);
   const sharePanel = el('div', { class: 'share-panel', hidden: '' });
   const shareMessage = el('p', { 'aria-live': 'polite' });
@@ -818,6 +838,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     shareButton.disabled = !state.xml;
     menuItem(downloadItem, 'download', t('menu.download'));
     menuItem(pdfItem, 'pdf', t('pdf.label'));
+    renderDeskTools();
     menuSongs.setAttribute('aria-label', t('library.title'));
     menuItem(libraryItem, 'library', recentSongs.childElementCount > 0 ? t('library.more') : t('library.button'));
     libraryTitle.textContent = t('library.title');
