@@ -1,0 +1,59 @@
+// Recorded instrument sounds, one short file per few notes, taken from the
+// MuseScore_General SoundFont (MIT licence; FluidR3 by Frank Wen, FluidR3Mono
+// by Michael Cowgill, adaptation by S. Christian Collins; its grand piano is
+// built from the public-domain "Splendid Grand" samples). See
+// public/samples/LICENSE.md. Only the files near the piece's range are
+// downloaded, and the sampler stretches each file to the notes around it.
+import type { Part } from '../model/score';
+import type { Timbre } from './timbre';
+
+export type SampleKind = 'piano' | 'choir' | 'organ' | 'strings';
+
+/** MIDI range of each set of files, one file every STEP semitones from low. */
+export const SAMPLE_SETS: Record<SampleKind, { low: number; high: number }> = {
+  piano: { low: 21, high: 108 },
+  choir: { low: 36, high: 84 },
+  organ: { low: 24, high: 96 },
+  strings: { low: 28, high: 100 },
+};
+export const SAMPLE_STEP = 3;
+
+const NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+/** File name of a sampled note, e.g. 69 -> "A4". */
+export function noteFileName(midi: number): string {
+  return `${NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
+}
+
+/** Which recorded sound a part plays with its current timbre. */
+export function sampleKindFor(part: Part, timbre: Timbre): SampleKind {
+  if (part.kind === 'instrument') {
+    if (part.family === 'organ') return 'organ';
+    if (part.family === 'strings') return 'strings';
+    return 'piano';
+  }
+  return timbre === 'lead' ? 'piano' : 'choir';
+}
+
+/** Sampled notes to download for the range low..high (MIDI), with one file of margin. */
+export function notesToLoad(kind: SampleKind, low: number, high: number): number[] {
+  const set = SAMPLE_SETS[kind];
+  const from = Math.max(set.low, low - SAMPLE_STEP);
+  const to = Math.min(set.high, high + SAMPLE_STEP);
+  const notes: number[] = [];
+  for (let n = set.low; n <= set.high; n += SAMPLE_STEP) if (n >= from && n <= to) notes.push(n);
+  if (notes.length === 0) {
+    // Outside the set: the nearest file, stretched.
+    notes.push(low > set.high ? set.high - ((set.high - set.low) % SAMPLE_STEP) : set.low);
+  }
+  return notes;
+}
+
+/** Sounds a set of parts needs: every kind any of their timbres can use. */
+export function kindsFor(parts: readonly Part[]): SampleKind[] {
+  const kinds = new Set<SampleKind>();
+  for (const part of parts) {
+    for (const timbre of ['normal', 'lead', 'background'] as const) kinds.add(sampleKindFor(part, timbre));
+  }
+  return [...kinds];
+}

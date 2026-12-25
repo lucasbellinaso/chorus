@@ -25,6 +25,8 @@ import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColu
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
+/** Longest wait for the recorded sounds before playing with synthesized ones. */
+const SOUND_TIMEOUT_MS = 15000;
 
 interface State {
   score?: Score;
@@ -483,6 +485,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.xml = xml;
       state.score = score;
       state.timeline = buildTimeline(score);
+      if (state.player) await prepareSounds(state.player);
       state.player?.load(state.timeline, score.parts);
       for (const part of score.parts) state.player?.setMix(part.id, getMix(part.id));
       state.player?.setLeadVoices(leadVoices(voiceChoice()));
@@ -810,9 +813,32 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     lastMeasure = -1; // reveal the sounding notes again once the page has moved
   }
 
+  /** Downloads the recorded sounds the open score needs, giving up after a while. */
+  async function prepareSounds(player: Player): Promise<void> {
+    if (!state.timeline || !state.score) return;
+    const timeline = state.timeline;
+    const parts = state.score.parts;
+    status.textContent = t('player.soundsLoading');
+    let timer = 0;
+    const timeout = new Promise<void>((resolve) => {
+      timer = window.setTimeout(resolve, SOUND_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([player.prepare(timeline, parts), timeout]);
+    } catch (error) {
+      console.warn('recorded sounds unavailable, using synthesized ones', error);
+    } finally {
+      window.clearTimeout(timer);
+      if (status.textContent === t('player.soundsLoading')) status.textContent = '';
+    }
+  }
+
   async function ensurePlayer(context?: AudioContext): Promise<Player> {
     if (state.player) return state.player;
     const player = new Player(await createBackend(context));
+    // Recorded sounds for this piece; if they cannot be fetched the voices
+    // keep a synthesized sound, so playback never waits on them for long.
+    await prepareSounds(player);
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
     player.setLeadVoices(leadVoices(voiceChoice()));
@@ -1097,6 +1123,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
       abStart = null;
       applyPending(score);
+      if (state.player) await prepareSounds(state.player);
       state.player?.load(state.timeline, score.parts);
       for (const part of score.parts) state.player?.setMix(part.id, state.mix[part.id] ?? { ...DEFAULT_MIX });
       state.player?.setLeadVoices(leadVoices(voiceChoice()));

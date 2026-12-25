@@ -56,6 +56,7 @@ export const en = {
   'note.G': 'G',
   'note.A': 'A',
   'note.B': 'B',
+  'player.soundsLoading': 'Loading the instrument sounds…',
   'menu.button': 'Menu',
   'pdf.button': 'PDF',
   'pdf.label': 'Download a PDF of the chosen voices',

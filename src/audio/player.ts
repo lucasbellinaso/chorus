@@ -56,6 +56,12 @@ export interface AudioBackend {
   start(): Promise<void>;
   createVoice(part: Part): VoiceLike;
   createClick(): ClickLike;
+  /**
+   * Downloads what the voices of these parts need to sound for notes in
+   * low..high (MIDI), such as recorded samples. Optional; voices still
+   * sound (with a simpler sound) before it finishes or if it fails.
+   */
+  prepare?(parts: Part[], range: { low: number; high: number }): Promise<void>;
   /** Raw audio clock, in seconds. */
   currentTime(): number;
   /** Estimated delay between scheduling and hearing, in seconds. */
@@ -136,6 +142,18 @@ export class Player {
     const t = backend.transport;
     t.PPQ = PPQ;
     t.bpm.value = BASE_BPM;
+  }
+
+  /** Lets the backend fetch the sounds a score needs (see AudioBackend.prepare). */
+  async prepare(timeline: PlaybackTimeline, parts: Part[]): Promise<void> {
+    if (!this.backend.prepare || timeline.notes.length === 0) return;
+    let low = 127;
+    let high = 0;
+    for (const note of timeline.notes) {
+      low = Math.min(low, note.midi);
+      high = Math.max(high, note.midi);
+    }
+    await this.backend.prepare(parts, { low, high });
   }
 
   /** Replaces the score being played. Stops playback and resets position. */
