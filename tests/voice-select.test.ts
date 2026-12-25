@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayPartName, voiceColumns, shortPartName, emphasizedPartIds, isVoiceOn, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceMode } from '../src/ui/voice-select';
+import { voiceInitials, displayPartName, voiceColumns, shortPartName, emphasizedPartIds, isVoiceOn, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceMode } from '../src/ui/voice-select';
 
 const all = ['S', 'A', 'T', 'B'];
 
@@ -117,5 +117,22 @@ describe('voice modes: sound and score', () => {
 
   it('hides the instruments when their button is off', () => {
     expect(shownPartIds({ ...base, instrumentsOn: false })).toEqual(['S', 'A', 'T', 'B']);
+  });
+});
+
+describe('voiceInitials', () => {
+  it('uses S, A, T, B for the choir voices, A also for contralto', () => {
+    expect(voiceInitials(['Soprano', 'Alto', 'Tenor', 'Bass'])).toEqual(['S', 'A', 'T', 'B']);
+    expect(voiceInitials(['Soprano', 'Contralto', 'Tenor', 'Baixo'])).toEqual(['S', 'A', 'T', 'B']);
+  });
+  it('keeps the number of a divided voice', () => {
+    expect(voiceInitials(['Soprano 1', 'Soprano 2', 'Alto', 'Tenor II'])).toEqual(['S1', 'S2', 'A', 'TII']);
+  });
+  it('gives the baritone and the mezzo two letters', () => {
+    expect(voiceInitials(['Soprano', 'Mezzo-soprano', 'Barítono', 'Baixo'])).toEqual(['S', 'Mz', 'Br', 'B']);
+  });
+  it('gives other names a letter, two where they clash', () => {
+    expect(voiceInitials(['Melodia', 'Soprano', 'Solo'])).toEqual(['M', 'S', 'Sl']);
+    expect(voiceInitials(['Melodia', 'Marcha'])).toEqual(['Ml', 'Mr']);
   });
 });
