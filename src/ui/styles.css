@@ -227,3 +227,6 @@ body.has-transport-bar { padding-bottom: 120px; }
 .voice-picker .chips { flex-wrap: nowrap; }
 .voice-picker .chip { flex: none; min-height: 40px; padding: 6px 12px; white-space: nowrap; }
 .settings-sheet .practice > h3:first-child { display: none; } /* the sheet title already says it */
+.pdf-button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.pdf-button .icon { width: 20px; height: 20px; }
+.pdf-button:disabled { opacity: 0.45; }
