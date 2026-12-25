@@ -1454,7 +1454,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** The text that goes to the messaging app: title, composer and link. */
   function messageFor(link: string, partsLabel = ''): string {
-    return buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel);
+    return buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel, t('share.readMore'));
   }
 
   /** Sends a link with its message: share sheet, else clipboard, else shown. */

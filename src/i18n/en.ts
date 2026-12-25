@@ -157,6 +157,7 @@ export const en = {
   'shareFile.notChorus': 'This page is not a Chorus score.',
   'shareTarget.nothing': 'Chorus received nothing it can open. Share the score file (.html, .musicxml, .mxl or .mscz).',
   'shareFile.howTo': 'For singers on Android with Chorus installed: in WhatsApp, press and hold the file, tap Share and choose Chorus.',
+  'share.readMore': 'Tap *Read more* before opening the link.',
 } as const;
 
 export type MessageKey = keyof typeof en;

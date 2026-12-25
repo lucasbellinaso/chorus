@@ -158,3 +158,12 @@ describe('links that arrive changed or cut', () => {
     expect(MAX_MESSAGE_LENGTH).toBeLessThan(20000);
   });
 });
+
+describe('read more hint', () => {
+  it('asks to open the whole message only when the link is long', () => {
+    const hint = 'Toque em *Ler mais* antes de abrir o link.';
+    expect(shareMessage('Ave', '', 'https://x/#s2.' + 'A'.repeat(100), 'Ensaio:', '', hint)).not.toContain('Ler mais');
+    const long = shareMessage('Ave', 'Mozart', 'https://x/#s2.' + 'A'.repeat(5000), 'Ensaio:', '', hint);
+    expect(long.split('\n')).toEqual(['*Ave*', 'Mozart', hint, expect.stringMatching(/^Ensaio: https:/)]);
+  });
+});

@@ -234,13 +234,21 @@ export function titleSlug(title: string): string {
  * previews do not read), so the piece's name goes in the message, in bold
  * for WhatsApp (*text*), with the composer below when known.
  */
-export function shareMessage(title: string, composer: string, link: string, lead: string, parts = ''): string {
+/**
+ * Past this length WhatsApp shows a long message shortened with "Ler mais",
+ * and a link tapped there opens only the part on screen.
+ */
+export const READ_MORE_FROM = 600;
+
+export function shareMessage(title: string, composer: string, link: string, lead: string, parts = '', readMore = ''): string {
   const lines = [];
   const name = title.trim() ? `*${title.trim().replace(/\*/g, '')}*` : '';
   // A link with only some parts says which: "*Ave Verum* — Soprano e Contralto".
   const heading = [name, parts.trim()].filter(Boolean).join(' — ');
   if (heading) lines.push(heading);
   if (composer.trim()) lines.push(composer.trim());
+  // A long link: tell singers to open the whole message first.
+  if (readMore && link.length > READ_MORE_FROM) lines.push(readMore);
   lines.push(`${lead} ${link}`);
   return lines.join('\n');
 }

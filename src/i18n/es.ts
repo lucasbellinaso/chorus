@@ -157,4 +157,5 @@ export const es: Messages = {
   'shareFile.notChorus': 'Esta página no es una partitura de Chorus.',
   'shareTarget.nothing': 'Chorus no recibió nada que pueda abrir. Comparte el archivo de la partitura (.html, .musicxml, .mxl o .mscz).',
   'shareFile.howTo': 'Para los coristas con Chorus instalado en Android: en WhatsApp, mantengan pulsado el archivo, toquen Compartir y elijan Chorus.',
+  'share.readMore': 'Toca *Leer más* antes de abrir el enlace.',
 };
