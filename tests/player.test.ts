@@ -1,0 +1,196 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { effectiveGains, gainToDb } from '../src/audio/mixer';
+import { PPQ, Player, msToTicks, ticksToMs, type AudioBackend, type TransportLike, type VoiceLike } from '../src/audio/player';
+import { parseMusicXml } from '../src/import';
+import type { Part } from '../src/model/score';
+import { buildTimeline } from '../src/timeline/timeline';
+
+class FakeTransport implements TransportLike {
+  PPQ = 192;
+  bpm = { value: 120 };
+  ticks = 0;
+  loop = false;
+  loopStart: number | string = 0;
+  loopEnd: number | string = 0;
+  state: 'started' | 'stopped' | 'paused' = 'stopped';
+  events: Array<{ tick: number; callback: (time: number) => void }> = [];
+  ticksAt = (time: number) => Math.round(time * 1000); // test hook
+  schedule(callback: (time: number) => void, time: string) {
+    expect(time).toMatch(/^\d+i$/);
+    this.events.push({ tick: Number.parseInt(time, 10), callback });
+    return this.events.length;
+  }
+  cancel() {
+    this.events = [];
+  }
+  start() {
+    this.state = 'started';
+  }
+  pause() {
+    this.state = 'paused';
+  }
+  stop() {
+    this.state = 'stopped';
+  }
+  getTicksAtTime(time = 0) {
+    return this.ticksAt(time);
+  }
+  /** Fires every event scheduled in [from, to) in tick order, passing a fake audio time. */
+  fire(from: number, to: number) {
+    for (const e of [...this.events].sort((a, b) => a.tick - b.tick)) {
+      if (e.tick >= from && e.tick < to) e.callback(e.tick / 1000);
+    }
+  }
+}
+
+class FakeVoice implements VoiceLike {
+  triggers: Array<[number, number, number]> = [];
+  volumeDb = 0;
+  releases = 0;
+  trigger(midi: number, durationSec: number, time: number) {
+    this.triggers.push([midi, durationSec, time]);
+  }
+  releaseAll() {
+    this.releases++;
+  }
+  setVolumeDb(db: number) {
+    this.volumeDb = db;
+  }
+}
+
+function setup() {
+  const transport = new FakeTransport();
+  const voices = new Map<string, FakeVoice>();
+  let started = 0;
+  let clock = 0;
+  const backend: AudioBackend = {
+    transport,
+    start: async () => {
+      started++;
+    },
+    createVoice: (part: Part) => {
+      const v = new FakeVoice();
+      voices.set(part.id, v);
+      return v;
+    },
+    currentTime: () => clock,
+    outputLatency: () => 0.05,
+    atAudioTime: (fn) => fn(),
+  };
+  const score = parseMusicXml(readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8'));
+  const timeline = buildTimeline(score);
+  const player = new Player(backend);
+  player.load(timeline, score.parts);
+  return { transport, voices, player, timeline, started: () => started, setClock: (t: number) => (clock = t) };
+}
+
+describe('mixer rules', () => {
+  it('lets soloed parts through and mute win over solo', () => {
+    const base = { gain: 0.5, mute: false, solo: false };
+    expect(effectiveGains({ S: base, A: base })).toEqual({ S: 0.5, A: 0.5 });
+    expect(effectiveGains({ S: { ...base, solo: true }, A: base })).toEqual({ S: 0.5, A: 0 });
+    expect(effectiveGains({ S: { ...base, solo: true, mute: true }, A: base })).toEqual({ S: 0, A: 0.5 });
+    expect(effectiveGains({ S: { ...base, gain: 3 }, A: { ...base, mute: true } })).toEqual({ S: 1, A: 0 });
+    expect(gainToDb(0)).toBe(-Infinity);
+    expect(gainToDb(1)).toBe(0);
+    expect(gainToDb(0.5)).toBeCloseTo(-6.02, 2);
+  });
+});
+
+describe('player scheduling', () => {
+  it('runs the transport at 60 bpm with fine ticks so ticks map to timeline seconds', () => {
+    const { transport } = setup();
+    expect(transport.PPQ).toBe(PPQ);
+    expect(transport.bpm.value).toBe(60);
+    expect(msToTicks(1000)).toBe(PPQ);
+    expect(ticksToMs(msToTicks(14666.667))).toBeCloseTo(14666.667, 0);
+  });
+
+  it('schedules every sounding note once, plus the end of the piece', () => {
+    const { transport, timeline } = setup();
+    expect(transport.events).toHaveLength(timeline.notes.length + 1);
+    expect(transport.events.map((e) => e.tick).sort((a, b) => a - b)[0]).toBe(0);
+    expect(Math.max(...transport.events.map((e) => e.tick))).toBe(msToTicks(timeline.durationMs));
+  });
+
+  it('plays each part on its own voice with timeline durations', () => {
+    const { transport, voices } = setup();
+    transport.fire(0, msToTicks(1));
+    expect(voices.get('PS')!.triggers).toEqual([[67, 2 * (60 / 72), 0]]); // G4, a half note at 72 bpm
+    expect(voices.get('PA')!.triggers.map((t) => t[0])).toEqual([62]);
+    expect(voices.get('PT')!.triggers.map((t) => t[0])).toEqual([59]);
+  });
+
+  it('slows down by changing only the transport tempo', () => {
+    const { transport, voices, player } = setup();
+    player.setTempo(0.5);
+    expect(transport.bpm.value).toBe(30);
+    transport.fire(0, 1);
+    expect(voices.get('PS')!.triggers[0]![1]).toBeCloseTo(2 * 2 * (60 / 72), 6);
+    player.setTempo(9);
+    expect(player.tempoFactor).toBe(2);
+  });
+
+  it('applies volume, mute and solo to the voices', () => {
+    const { voices, player } = setup();
+    expect(voices.get('PS')!.volumeDb).toBeCloseTo(gainToDb(0.8), 6);
+    player.setMix('PT', { solo: true });
+    expect(voices.get('PT')!.volumeDb).toBeCloseTo(gainToDb(0.8), 6);
+    expect(voices.get('PS')!.volumeDb).toBe(-Infinity);
+    player.setMix('PT', { mute: true });
+    expect(voices.get('PS')!.volumeDb).toBeCloseTo(gainToDb(0.8), 6);
+    player.setMix('PS', { gain: 0.25 });
+    expect(voices.get('PS')!.volumeDb).toBeCloseTo(gainToDb(0.25), 6);
+    expect(player.getMix('PT')).toEqual({ gain: 0.8, mute: true, solo: true });
+  });
+
+  it('unlocks audio on play, pauses, seeks and stops', async () => {
+    const { transport, player, started, voices } = setup();
+    await player.play();
+    expect(started()).toBe(1);
+    expect(player.playing).toBe(true);
+    player.pause();
+    expect(player.playing).toBe(false);
+    player.seek(5000);
+    expect(transport.ticks).toBe(msToTicks(5000));
+    expect(player.positionMs).toBeCloseTo(5000, 0);
+    player.seek(-10);
+    expect(player.positionMs).toBe(0);
+    player.seek(1e9);
+    expect(player.positionMs).toBeCloseTo(player.durationMs, 0);
+    player.stop();
+    expect(transport.ticks).toBe(0);
+    expect(voices.get('PS')!.releases).toBeGreaterThan(0);
+  });
+
+  it('reports the position that is being heard, not the one being scheduled', async () => {
+    const { transport, player, setClock } = setup();
+    await player.play();
+    transport.ticksAt = (time) => Math.round(time * PPQ); // 1 s of audio clock = 1 s of timeline
+    setClock(2.05);
+    expect(player.positionMs).toBeCloseTo(2000, 0); // 50 ms output latency subtracted
+  });
+
+  it('loops a passage and keeps the end-of-piece stop from firing inside it', () => {
+    const { transport, player, timeline } = setup();
+    let ended = 0;
+    player.onEnd(() => ended++);
+    player.setLoop({ startMs: 3333.333, endMs: 6666.667 });
+    expect(transport.loop).toBe(true);
+    expect(transport.loopStart).toBe(`${msToTicks(3333.333)}i`);
+    expect(transport.loopEnd).toBe(`${msToTicks(6666.667)}i`);
+    expect(transport.ticks).toBe(msToTicks(3333.333)); // moved into the loop
+    transport.fire(msToTicks(timeline.durationMs), msToTicks(timeline.durationMs) + 1);
+    expect(ended).toBe(0);
+    player.setLoop(null);
+    expect(transport.loop).toBe(false);
+    transport.fire(msToTicks(timeline.durationMs), msToTicks(timeline.durationMs) + 1);
+    expect(ended).toBe(1);
+    expect(transport.state).toBe('stopped');
+    expect(transport.ticks).toBe(0);
+    player.setLoop({ startMs: 5, endMs: 5 });
+    expect(player.loop).toBeNull();
+  });
+});
