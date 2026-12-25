@@ -38,6 +38,7 @@ export type ImportErrorCode =
   | 'timewise-unsupported'
   | 'no-parts'
   | 'zip-invalid'
+  | 'link-cut'
   | 'zip-unsupported'
   | 'mxl-no-score'
   | 'mscz-incomplete'

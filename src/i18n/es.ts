@@ -147,4 +147,5 @@ export const es: Messages = {
   'split.fits': '{used} mil de {max} mil caracteres: se puede enviar.',
   'split.tooLong': '{used} mil de {max} mil caracteres: supera el límite. Desmarca una parte.',
   'library.saveCurrent': 'Guardar la canción abierta en este dispositivo',
+  'error.link-cut': 'Este enlace llegó cortado: la aplicación de mensajes no entregó la partitura entera. Pide al director un enlace con menos voces.',
 };

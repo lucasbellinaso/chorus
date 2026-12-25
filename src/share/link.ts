@@ -13,11 +13,13 @@ import { ImportError } from '../import';
 export const LINK_PREFIX = 's2.';
 const OLD_LINK_PREFIX = 's1.';
 /**
- * Longest link Chorus offers to share. WhatsApp is commonly said to accept
- * messages of up to 65 536 characters; this keeps a wide margin under that
- * for other messaging apps. Not verified on every app.
+ * Longest message (title, composer, lead line and link) Chorus offers to
+ * share. A message sent from Android to WhatsApp arrived cut at exactly
+ * 20 000 characters, so the whole message stays under 19 000.
  */
-export const MAX_LINK_LENGTH = 30000;
+export const MAX_MESSAGE_LENGTH = 19000;
+/** Kept for the link alone; the message limit is the one that counts. */
+export const MAX_LINK_LENGTH = MAX_MESSAGE_LENGTH;
 
 /** Positions, sizes and looks that Chorus works out itself when it draws. */
 const LAYOUT_ATTRIBUTES = [
@@ -63,12 +65,25 @@ export function minifyMusicXml(xml: string): string {
   return new XMLSerializer().serializeToString(doc.documentElement);
 }
 
+/** Bytes read before a stream failed, kept on the error. */
+class PartialStreamError extends Error {
+  constructor(readonly partial: number) {
+    super('stream failed');
+  }
+}
+
 async function pump(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    let step: ReadableStreamReadResult<Uint8Array>;
+    try {
+      step = await reader.read();
+    } catch {
+      throw new PartialStreamError(length);
+    }
+    const { done, value } = step;
     if (done) break;
     chunks.push(value);
     length += value.length;
@@ -146,15 +161,40 @@ export async function decodeScore(fragment: string): Promise<string> {
   const payload = fragment.startsWith('#') ? fragment.slice(1) : fragment;
   const current = payload.startsWith(LINK_PREFIX);
   if (!current && !payload.startsWith(OLD_LINK_PREFIX)) throw new ImportError('not-xml', 'not a score link');
+  const body = cleanLinkBody(payload.slice(LINK_PREFIX.length), current);
+  // Base64 never leaves a single character over: the link was cut.
+  if (body.length % 4 === 1) throw new ImportError('link-cut', `cut at ${payload.length} characters`);
+  let bytes: Uint8Array;
   try {
-    // Some apps hand over the fragment with %2B and %2F in place of + and /.
-    const body = payload.slice(LINK_PREFIX.length);
-    const bytes = current ? fromLinkBase64(body.replace(/%2B/gi, '+').replace(/%2F/gi, '/')) : fromBase64Url(body);
-    const inflated = await pump(streamOf(bytes).pipeThrough(new DecompressionStream('deflate-raw')));
-    return new TextDecoder().decode(inflated);
+    bytes = current ? fromLinkBase64(body) : fromBase64Url(body);
   } catch {
     throw new ImportError('zip-invalid', 'damaged score link');
   }
+  try {
+    const inflated = await pump(streamOf(bytes).pipeThrough(new DecompressionStream('deflate-raw')));
+    return new TextDecoder().decode(inflated);
+  } catch (error) {
+    // Much of the score came out before the data ran short: cut, not garbled.
+    if (error instanceof PartialStreamError && error.partial > 0) throw new ImportError('link-cut', `cut at ${payload.length} characters`);
+    throw new ImportError('zip-invalid', 'damaged score link');
+  }
+}
+
+/**
+ * Undoes what apps may do to a link on its way: escapes (%2B, %2F), "+"
+ * turned into spaces, and line breaks or spaces put into a long link.
+ */
+function cleanLinkBody(body: string, current: boolean): string {
+  let text = body;
+  if (text.includes('%')) {
+    try {
+      text = decodeURIComponent(text);
+    } catch {
+      text = text.replace(/%2B/gi, '+').replace(/%2F/gi, '/');
+    }
+  }
+  text = text.replace(/[\r\n\t]+/g, '');
+  return current ? text.replace(/ /g, '+') : text.replace(/ /g, '');
 }
 
 /** True when the address fragment carries a score. */

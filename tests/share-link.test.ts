@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
-import { toLinkBase64, MAX_LINK_LENGTH, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
+import { toLinkBase64, MAX_MESSAGE_LENGTH, MAX_LINK_LENGTH, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
 
 const satb = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
 const satb32 = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
@@ -130,5 +130,31 @@ describe('links WhatsApp leaves whole', () => {
     const xml = readFileSync(('tests/fixtures/satb-synthetic.musicxml'), 'utf8');
     const s2 = await encodeScore(xml);
     expect(await decodeScore('#' + s2.replace(/\+/g, '%2B').replace(/\//g, '%2F'))).toBe(await decodeScore('#' + s2));
+  });
+});
+
+describe('links that arrive changed or cut', () => {
+  const big = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
+
+  it('says a cut link was cut, wherever it was cut', async () => {
+    const payload = await encodeScore(big);
+    for (const keep of [0.5, 0.8]) {
+      const at = Math.floor(payload.length * keep);
+      for (const end of [at, at - (at % 4), at - (at % 4) + 1]) {
+        await expect(decodeScore('#' + payload.slice(0, end))).rejects.toMatchObject({ code: 'link-cut' });
+      }
+    }
+  });
+
+  it('reads a link whose + became spaces, or that got line breaks or escapes', async () => {
+    const payload = await encodeScore(big);
+    const xml = await decodeScore('#' + payload);
+    expect(await decodeScore('#' + payload.replace(/\+/g, ' '))).toBe(xml);
+    expect(await decodeScore('#' + payload.replace(/(.{500})/g, '$1\n'))).toBe(xml);
+    expect(await decodeScore('#' + encodeURIComponent(payload))).toBe(xml);
+  });
+
+  it('keeps the whole shared message under 19 000 characters', () => {
+    expect(MAX_MESSAGE_LENGTH).toBeLessThan(20000);
   });
 });

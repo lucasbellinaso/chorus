@@ -20,7 +20,7 @@ import {
 } from '../timeline/timeline';
 import { deviceLibrary, type SavedSong } from '../library/library';
 import { clearPreferences, loadPreferences, matchVoice, savePreferences } from './preferences';
-import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
+import { MAX_MESSAGE_LENGTH, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
 import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
@@ -1294,7 +1294,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     sharePanel.hidden = false;
     shareField.hidden = true;
     const link = await linkFor();
-    if (link.length > MAX_LINK_LENGTH) {
+    if (messageFor(link).length > MAX_MESSAGE_LENGTH) {
       sharePanel.hidden = true;
       openSplit();
       return;
@@ -1346,8 +1346,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const label = joinNames(ids.map(partLabel));
     const link = await linkFor(ids, label);
     if (run !== splitRun) return; // a newer tick is being measured
-    const fits = link.length <= MAX_LINK_LENGTH;
-    splitSize.textContent = t(fits ? 'split.fits' : 'split.tooLong', { used: Math.ceil(link.length / 1000), max: Math.round(MAX_LINK_LENGTH / 1000) });
+    const size = messageFor(link, label).length;
+    const fits = size <= MAX_MESSAGE_LENGTH;
+    splitSize.textContent = t(fits ? 'split.fits' : 'split.tooLong', { used: Math.ceil(size / 1000), max: Math.round(MAX_MESSAGE_LENGTH / 1000) });
     splitSize.className = `split-size ${fits ? 'fits' : 'too-long'}`;
     splitSend.disabled = !fits;
     splitLink = fits ? link : '';
@@ -1361,9 +1362,14 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     splitSheet.hidden = true;
   });
 
+  /** The text that goes to the messaging app: title, composer and link. */
+  function messageFor(link: string, partsLabel = ''): string {
+    return buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel);
+  }
+
   /** Sends a link with its message: share sheet, else clipboard, else shown. */
   async function deliver(link: string, partsLabel = ''): Promise<void> {
-    const message = buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel);
+    const message = messageFor(link, partsLabel);
     const report = (text: string) => {
       if (!splitSheet.hidden) splitSize.textContent = text;
       else {
@@ -1717,7 +1723,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       await loadBytes(new TextEncoder().encode(xml), 'link.musicxml', { isDemo: false, fromLink: true });
     } catch (error) {
       console.error(error);
-      status.textContent = `${t('error.title')} ${t('error.link')}`;
+      const cut = error instanceof ImportError && error.code === 'link-cut';
+      status.textContent = `${t('error.title')} ${t(cut ? 'error.link-cut' : 'error.link')}`;
       renderStatic();
     }
   }
