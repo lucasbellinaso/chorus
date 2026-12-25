@@ -21,7 +21,7 @@ import {
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode } from './voice-select';
+import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -247,7 +247,18 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   root.replaceChildren(header, voiceSection, notation, settingsSheet, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
-  const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
+  // A phone held sideways has little height: the transport buttons stand in
+  // a column at the right, and the voices, their controls and the position
+  // share one thin strip at the bottom (see styles.css).
+  const sideQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape) and (max-height: 500px)') : null;
+  const isSideLayout = () => sideQuery?.matches === true;
+  /** Height taken at the bottom of the screen: the bar, or the thin strip when sideways. */
+  const bottomHeight = () => (isSideLayout() ? Math.max(voiceSection.hidden ? 0 : voiceSection.offsetHeight, seekRow.offsetHeight) : bar.offsetHeight);
+  const setBarHeight = () => {
+    const style = document.documentElement.style;
+    style.setProperty('--transport-height', `${bottomHeight()}px`);
+    style.setProperty('--voice-strip', `${voiceSection.hidden ? 0 : voiceSection.offsetWidth}px`);
+  };
   setBarHeight();
   // The score box takes the height left between its top and the bar, so the
   // page itself does not scroll; in flow layout the score is then zoomed so
@@ -256,7 +267,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   let refitTimer = 0;
   function fitSheet(): void {
     const top = sheet.getBoundingClientRect().top + window.scrollY;
-    const available = Math.max(100, Math.floor(window.innerHeight - top - bar.offsetHeight - 8));
+    const available = Math.max(100, Math.floor(window.innerHeight - top - bottomHeight() - (isSideLayout() ? 2 : 8)));
     if (Math.abs(available - sheetMax) < 2) return;
     const before = sheetMax;
     sheetMax = available;
@@ -271,7 +282,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
   let lastVoiceWidth = 0;
+  let lastSide = isSideLayout();
   const onLayoutChange = () => {
+    if (isSideLayout() !== lastSide) {
+      lastSide = isSideLayout();
+      fitVoiceNames();
+    }
     setBarHeight();
     if (Math.abs(voiceSection.clientWidth - lastVoiceWidth) > 4) {
       lastVoiceWidth = voiceSection.clientWidth;
@@ -281,9 +297,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   };
   if (typeof ResizeObserver !== 'undefined') {
     const observer = new ResizeObserver(onLayoutChange);
-    for (const node of [bar, header, voiceSection, notationStatus, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
+    for (const node of [bar, seekRow, header, voiceSection, notationStatus, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
   }
   window.addEventListener('resize', onLayoutChange);
+  sideQuery?.addEventListener?.('change', onLayoutChange);
   fitSheet();
 
   // ---- Mix and voice ------------------------------------------------------
@@ -415,11 +432,14 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     instrumentsButton.setAttribute('aria-label', t('voice.instrumentsLabel'));
     const choices = parts.map((p) => ({ id: p.id, label: displayPartName(p.name, (kind) => t(`voiceName.${kind}`)) }));
     voiceButtons.style.setProperty('--voice-columns', String(voiceColumns(choices.length)));
+    const initials = voiceInitials(parts.map((p, i) => ({ label: choices[i]?.label ?? p.name, kind: voiceKind(p.name) })));
     voiceButtons.replaceChildren(
-      ...choices.map((choice) => {
+      ...choices.map((choice, index) => {
         const pressed = isVoiceOn(state.voices, choice.id);
         const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(pressed), 'aria-label': choice.label }, choice.label);
         button.dataset.name = choice.label;
+        button.dataset.initial = initials[index] ?? choice.label;
+        button.title = choice.label;
         button.addEventListener('click', () => selectVoice(choice.id));
         return button;
       }),
@@ -505,6 +525,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function fitVoiceNames(): void {
     for (const button of voiceButtons.querySelectorAll<HTMLButtonElement>('button[data-name]')) {
       const name = button.dataset.name ?? '';
+      if (isSideLayout()) {
+        button.textContent = button.dataset.initial ?? name;
+        continue;
+      }
       button.textContent = name;
       if (button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = shortPartName(name);
     }
@@ -671,6 +695,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (key !== shownPosition) {
       shownPosition = key;
       position.textContent = t('player.position', { current: formatTime(current), total: formatTime(total) });
+      seek.setAttribute('aria-valuetext', position.textContent);
     }
     if (!state.seeking && Math.abs(Number(seek.value) - current) >= 100) seek.value = String(Math.round(current));
     if (state.timeline && state.score) {
