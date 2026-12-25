@@ -24,14 +24,24 @@ Planned pull requests, each on its own branch and stacked on the previous one:
 ## 2 — Flow Mode (first public release requirement)
 Continuous horizontal notation, fixed playhead, active note/rest and lyric highlighting, selected voice emphasis, full-score and individual-part views. Verify visual/audio synchronization and mobile performance. Add offline caching and shareable rehearsal settings. Release only after core mobile rehearsal works reliably.
 
-## 3 — Library and compatibility
+## 3 — Recorded voices and rehearsal packages
+Decided by the maintainer on 2026-12-25; comes after the Trainer and Flow Mode.
+
+- **Recording:** each section records its own part inside Chorus while hearing the other parts and following the score. Recording is opt-in, asks for microphone permission explicitly and stays on the device. The recording must be aligned with the score by measuring and compensating the phone's microphone and output latency; this is the main technical risk and needs measurements on Android and iOS.
+- **Package:** the conductor exports a `.chorus` file (a ZIP with the MusicXML, one audio file per part and a manifest with title, parts, license and provenance of the score and of each recording, and who recorded it) and sends it in a messaging app as a document. Singers open it with Chorus's Open button. Recordings play in the same mixer as the parts, with volume, mute and solo, and follow the rehearsal tempo only if time-stretching is added (SoundTouchJS, LGPL-2.1, is the Stage 0 candidate).
+- **Link versus package:** the link with the score after `#` (Stage 1) keeps carrying only the score; audio does not fit in a link.
+- **Rights:** the singers who record own their recordings; the package manifest records their permission to share it with the choir. Chorus does not host packages.
+
+This is not pitch feedback: Chorus records and plays back what singers sing and does not judge or correct their pitch (see "Out of scope").
+
+## 4 — Library and compatibility
 Expand legally redistributable repertoire with provenance metadata. Improve MusicXML coverage and MSCX/MSCZ support (native reading or the official MuseScore web build, if it gains a usable API). Add search and filters.
 
-## 4 — Editor and advanced features
+## 5 — Editor and advanced features
 Incremental score editing and export (Smoosic, MIT, and MuseScore as references), conductor-led group synchronization feasibility study. No commitment to full MuseScore parity.
 
 ## Out of scope
-Decided by the maintainer on 2026-12-25: no pitch detection or singing feedback through the microphone (the former Stage 4, "vocal training": Listen, Sing Along and Challenge modes with Pitchy, CREPE or Basic Pitch), and no synthesized singing voice with lyrics (OpenUtau, DiffSinger, ONNX Runtime Web). Reason: both risk working poorly and annoying singers more than they help. Parts are played as instrument-like tones. The Stage 0 analysis of these tools stays in [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md) as history only.
+Decided by the maintainer on 2026-12-25: no pitch detection or singing feedback through the microphone (the former "vocal training" stage: Listen, Sing Along and Challenge modes with Pitchy, CREPE or Basic Pitch), and no synthesized singing voice with lyrics (OpenUtau, DiffSinger, ONNX Runtime Web). Reason: both risk working poorly and annoying singers more than they help. Parts are played as instrument-like tones. The Stage 0 analysis of these tools stays in [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md) as history only.
 
 ## Release policy
 Prefer small PRs, tests and documented limitations. Avoid scope expansion before the first release is stable.
