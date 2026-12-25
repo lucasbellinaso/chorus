@@ -5,10 +5,10 @@ Date of the checks: 2026-12-25. Versions are the npm `latest` tags on that date.
 
 ## Summary
 
-- **Notation:** prefer **Verovio** (LGPL-3.0-only) behind a renderer adapter, with **OpenSheetMusicDisplay** (BSD-3-Clause) as the lighter fallback. Verovio gives a built-in note-time map, a one-line horizontal layout and deterministic note IDs, which is most of what Flow Mode needs. Its cost is size (about 3.5 MB gzipped). Decide with a browser measurement on a mid-range Android phone in Stage 1 (see "Decision gates").
-- **Audio:** use the **Web Audio API directly** with our own look-ahead scheduler and a small sampler (`AudioBufferSourceNode` with loop points, one `GainNode` per part). Start with the Apache-2.0 **SONiVOX EAS** SoundFont presets "Choir Aahs" and "Voice Oohs". Keep `spessasynth_lib` (Apache-2.0) as the candidate if a full SoundFont synth is needed. Tone.js is not needed.
+- **Notation:** prefer **OpenSheetMusicDisplay** (BSD-3-Clause) behind a renderer adapter, with **Verovio** (LGPL-3.0-only) as the fallback. Tested on a 32-bar SATB fixture, OSMD draws one continuous line with all lyrics, gives the SVG group of every note and rest, and lets us colour sounding notes directly in the SVG in under 1 ms, at about 0.39 MB gzipped against Verovio's 3.5 MB. This reverses the first draft of this report, which preferred Verovio for its built-in note-time map; Chorus builds its own timeline anyway, so download size on phones weighs more.
+- **Audio:** use **Tone.js** (MIT, about 80 KB gzipped) for the transport (tempo, seek, loop, scheduling on the audio clock and drawing in step with it), fed from our own playback timeline, with one channel per part for volume, mute and solo. Start with the Apache-2.0 **SONiVOX EAS** presets "Choir Aahs" and "Voice Oohs" as samples; keep js-synthesizer (FluidSynth) or spessasynth_lib for full SoundFont playback if samples sound poor. This also reverses the first draft, which proposed a scheduler of our own.
 - **Parsing and model:** write our own MusicXML importer (supported subset) into the canonical model below. Renderers and audio read the model; neither owns it.
-- **MuseScore:** two browser builds exist. **webmscore** (LibreScore, MuseScore 4.0 compiled to WebAssembly, last release January 2023) opens `.mscz`, draws pages with MuseScore's own engraving and converts to MusicXML; tested here, it gives no per-note IDs or times (only bar positions), no one-line layout and only a mixed audio stream, at about 6.8 MB gzipped. The **official MuseScore web build** (`app-web` in the MuseScore repository) is the whole MuseScore Studio app running in the browser, marked experimental for internal use, with no published package. Neither can replace Verovio for Flow Mode today. Proposal: open `.mscz` files in Stage 1 by converting them to MusicXML with webmscore, loaded only when a user opens such a file, after testing files saved by current MuseScore 4 versions.
+- **MuseScore:** two browser builds exist. **webmscore** (LibreScore, MuseScore 4.0 compiled to WebAssembly, last release January 2023) opens `.mscz`, draws pages with MuseScore's own engraving and converts to MusicXML; tested here, it gives no per-note IDs or times (only bar positions), no one-line layout and only a mixed audio stream, at about 6.8 MB gzipped. The **official MuseScore web build** (`app-web` in the MuseScore repository) is the whole MuseScore Studio app running in the browser, marked experimental for internal use, with no published package. Neither can replace OSMD or Verovio for Flow Mode today. Proposal: open `.mscz` files in Stage 1 by converting them to MusicXML with webmscore, loaded only when a user opens such a file, after testing files saved by current MuseScore 4 versions.
 - **Ave Verum Corpus:** the maintainer chose on 2026-12-25 to make a **Chorus edition transcribed from the original 1605 print (Gradualia)** and publish it as MusicXML under CC0 1.0 (chosen the same day), and to let users **open their own MusicXML files locally**. The 2017 PDF edition by Harry Boulton is used only as a reference for checking notes and text. No score was added in this PR.
 
 ## Method
@@ -21,7 +21,7 @@ Runnable spikes are in [`research/stage0`](../research/stage0/README.md). They l
 
 | | Verovio 6.5.0 | OpenSheetMusicDisplay 3.0.0 | VexFlow 5.12.0 | alphaTab 1.9.0 |
 |---|---|---|---|---|
-| License | LGPL-3.0-only | BSD-3-Clause (bundles VexFlow 1.2.93 fork, MIT; JSZip MIT/GPLv3) | MIT | MPL-2.0 plus an attribution notice (see below) |
+| License | BSD-3-Clause / LGPL-3.0-only | BSD-3-Clause (bundles VexFlow 1.2.93 fork, MIT; JSZip MIT/GPLv3) | MIT | MPL-2.0 plus an attribution notice (see below) |
 | Input | MusicXML, MEI, Humdrum, ABC, others | MusicXML, MXL | none (drawing API only) | MusicXML, Guitar Pro, others |
 | Size | `verovio-toolkit-wasm.js` 8.25 MB, 3.47 MB gzipped | `opensheetmusicdisplay.min.js` 1.50 MB, 0.39 MB gzipped | not measured | `alphaTab.min.js` 1.21 MB, 0.31 MB gzipped, plus fonts and SoundFont |
 | SATB + lyrics import (tested) | 27 notes, 24 syllables, 4 staves found | 32 note/rest glyphs, lyrics attached to voice entries | n/a | 4 tracks, pitches and lyrics correct |
@@ -39,21 +39,35 @@ Notes:
 - VexFlow alone would mean writing MusicXML layout, lyrics placement and system breaking ourselves. Not worth it for the MVP.
 - abcjs (MIT) reads ABC, not MusicXML, so it is out of scope.
 
-### Why Verovio first
+### OSMD or Verovio for Flow Mode
 
-Flow Mode needs, at every audio time, the set of sounding notes and syllables and their SVG elements, on a single horizontal line, for chords, ties and independent rhythms. Verovio's timemap plus `breaks: "none"` provide that directly and were confirmed on the fixture. With OSMD we would rebuild the time map from the cursor and our own tempo handling, which is doable because our canonical timeline exists anyway.
+Flow Mode needs, at every audio time, the sounding notes and syllables and their SVG elements, on one horizontal line, for chords, ties and independent rhythms. `research/stage0/spike-flow.mjs` compares both on a 32-bar version of the fixture (OSMD in jsdom with fake text metrics, so widths and times are indicative):
 
-The download size is the risk. After the first visit the service worker can cache it, but the first open on a phone over mobile data matters for "a conductor shares a link". The decision gate below settles it.
+| Check | OSMD 3.0.0 | Verovio 6.5.0 |
+|---|---|---|
+| One-line layout | `renderSingleHorizontalStaffline: true`: 1 system (7 systems in page mode), about 4 700 px wide | `breaks: "none"`: 1 system, 3 360 px wide |
+| Lyrics on the single line | 192 of 192 syllables drawn | 24 of 24 (4-bar test) |
+| Note and rest to SVG | 256 of 256 have an SVG group (`getSVGGElement()`) | Every note and rest has an SVG `id` |
+| Note to time | Cursor gives musical timestamps; we convert with our tempo map | Built-in timemap in ms |
+| Colour the 3 sounding notes by editing SVG | 0.6 ms | 1.6 ms |
+| Colour through the documented model API (`NoteheadColor`) and re-render | 84 ms (too slow per frame; edit the SVG instead) | n/a |
+| Render 32 bars | 112 ms | 42 ms |
+| Download, gzipped | 0.39 MB | 3.47 MB |
+
+Both meet the functional needs. OSMD wins on size, which matters for the first open on a phone; Verovio wins on render speed and ready-made timing. The recommendation is OSMD first, with these risks to check in a real browser in Stage 1: the quality of the single-line layout with real lyrics, OSMD's bundled VexFlow 1.2.93 fork, and scrolling smoothness on a mid-range Android phone. If OSMD fails those, switch to Verovio behind the same adapter.
 
 ## Audio
 
 | Option | License | Notes |
 |---|---|---|
-| Web Audio API directly | browser standard | `AudioBufferSourceNode.start(when)` schedules on the audio clock; loop points sustain long choral notes; `GainNode` per part gives volume, mute and solo. Matches the architecture's "audio clock is the authority". |
-| Tone.js 15.1.22 | MIT | Good scheduler, but adds a second clock abstraction and 5.4 MB unpacked. Not needed if we write a small scheduler. |
-| spessasynth_lib 4.4.13 | Apache-2.0 | AudioWorklet SoundFont (SF2/SF3/DLS) synth. Candidate if simple sampling sounds poor. Whether it accepts events scheduled at future audio times was not verified. |
-| js-synthesizer 1.13.0 | BSD-3-Clause, bundles FluidSynth (LGPL-2.1) as WebAssembly | Heavier; LGPL-2.1 is compatible with GPLv3. |
-| smplr 1.3.0 | MIT | Loads samples from an external CDN by default, which conflicts with offline use and "no network services" unless we self-host samples. |
+| Tone.js 15.1.22 (2025-04-27) | MIT | Recommended. `Tone.Transport` gives tempo, seek, loop and sample-accurate scheduling on the AudioContext clock; `Tone.Draw` runs visual updates in step with audio time; `Tone.Sampler` plays pitched samples; per-part `Channel` gives volume, mute and solo. Built file `build/Tone.js` 0.35 MB, about 80 KB gzipped. Saves writing transport logic ourselves. Not tested here (needs a browser). |
+| Web Audio API directly, own scheduler | browser standard | Smallest, but we would rewrite what Tone.js's transport already does. Kept as the fallback if Tone.js gets in the way. |
+| js-synthesizer 1.13.0 | BSD-3-Clause; bundles FluidSynth, LGPL-2.1, as WebAssembly | Full SoundFont synthesis; heavier. LGPL-2.1 is compatible with GPLv3. Candidate if samples sound poor. |
+| spessasynth_lib 4.4.13 | Apache-2.0 | AudioWorklet SoundFont (SF2/SF3/DLS) synth; same role as js-synthesizer. Future-time scheduling not verified. |
+| SoundTouchJS 0.3.0 | LGPL-2.1 | Changes tempo of recordings without changing pitch. Needed only if Chorus plays recordings (not in Stage 1); synthesized parts change tempo through the transport. |
+| Howler.js 2.2.4 | MIT | Plays recordings; not needed while Tone.js is used. |
+| WaveSurfer.js 8.1.6 | BSD-3-Clause | Waveform view for aligning recordings; later. |
+| smplr 1.3.0 | MIT | Loads samples from an external CDN by default, which conflicts with offline use unless we self-host samples. |
 | WebAudioFont 3.0.4 | GPL-3.0-or-later | Compatible, but sample provenance would need its own audit. |
 
 Sound sets:
@@ -98,22 +112,22 @@ Found in the MuseScore repository, not as a separate project:
   - MusicXML to MSCZ to MusicXML kept all 32 notes and rests, 24 syllables and the tie.
 - Not tested: `.mscz` files saved by MuseScore 4.1 or later (the file format has changed since 4.0), real browser and phone performance, and drawing parts separately via excerpts.
 
-### Comparison with Verovio
+### Comparison with the proposed renderers
 
-| Need | Verovio 6.5.0 | webmscore 1.2.1 | Official `app-web` |
+| Need | OSMD 3.0.0 / Verovio 6.5.0 | webmscore 1.2.1 | Official `app-web` |
 |---|---|---|---|
-| Open `.mscz` | No | Yes (MuseScore 4.0 era) | Yes (it is MuseScore) |
-| Engraving quality | Good | MuseScore's own | MuseScore's own |
-| Note and syllable timing linked to drawn elements | Yes (timemap, IDs) | No: bar level only; segment level crashed | Not exposed |
-| One-line layout for Flow Mode | Yes (`breaks: "none"`) | No (pages only) | No |
+| Open `.mscz` | No / No | Yes (MuseScore 4.0 era) | Yes (it is MuseScore) |
+| Engraving quality | Good / Good | MuseScore's own | MuseScore's own |
+| Note and syllable timing linked to drawn elements | Yes (cursor and SVG groups) / Yes (timemap and IDs) | No: bar level only; segment level crashed | Not exposed |
+| One-line layout for Flow Mode | Yes / Yes | No (pages only) | No |
 | Per-part audio control | n/a (our own audio) | No (one mixed stream) | Inside the editor only |
-| Size, gzipped | about 3.5 MB | about 6.8 MB | unknown |
-| Maintenance | Active (6.5.0) | No npm release since January 2023 | Active, experimental, internal |
+| Size, gzipped | about 0.39 MB / about 3.5 MB | about 6.8 MB | unknown |
+| Maintenance | Active (3.0.0, 2026-11-21) / Active (6.5.0, 2026-12-20) | No npm release since January 2023 | Active, experimental, internal |
 | License | LGPL-3.0-only | GPL | GPL-3.0-only |
 
 ### Recommendation
 
-- Keep Verovio (or OSMD) for Flow Mode and highlighting, because only it links each note and syllable to its drawing and time.
+- Keep OSMD (or Verovio) for Flow Mode and highlighting, because only they link each note and syllable to its drawing and time.
 - Open `.mscz` in Stage 1 through conversion: load webmscore only when the user opens a `.mscz`, convert it to MusicXML with `saveXml()`, then use the normal importer. The 6.8 MB download is paid only by users who need it. Gate: files saved by current MuseScore 4 versions must load correctly; if they do not, keep `.mscz` for later and ask users to export MusicXML from MuseScore.
 - Optionally, a later page view could show webmscore's SVG pages for MuseScore-identical printing, with highlighting by bar only.
 - Watch the official `app-web` build; if MuseScore publishes it with an API for SVG and note timings, re-evaluate.
@@ -146,6 +160,45 @@ These are places to search; none was reachable from the research environment, so
 - A note-by-note comparison against a second edition (the Boulton PDF and, if reachable, a CPDL edition), recording every difference and how it was resolved.
 - The CC0 1.0 dedication in the file and the provenance record required by [LICENSING](LICENSING.md).
 
+## License check of the maintainer's library list
+
+The maintainer's list (2026-12-25) was checked against npm package metadata and upstream license files on that date:
+
+| Library | Claimed | Found | Note |
+|---|---|---|---|
+| OpenSheetMusicDisplay | BSD-3-Clause | BSD-3-Clause (3.0.0) | Correct. Its README says the OSMD Audio Player is available in early access to GitHub sponsors, so the free version has no player. |
+| VexFlow | MIT | MIT (5.12.0) | Correct. OSMD bundles its own patched VexFlow 1.2.93, not 5.x. |
+| Verovio | LGPL v3 | LGPL-3.0-only (6.5.0) | Correct. |
+| MuseScore Studio | GPL v3 | GPL version 3 only, with a font exception | Correct; not "or later". |
+| abcjs | MIT | MIT (6.7.3) | Correct; reads ABC, not MusicXML. |
+| Smoosic | MIT | MIT (npm 2.0.7, repository LICENSE.md) | Correct. The npm package is 96.9 MB unpacked; usable as a reference for the Stage 5 editor. |
+| Tone.js | MIT | MIT (15.1.22) | Correct. |
+| FluidSynth | LGPL | LGPL-2.1 | Correct; compatible with GPLv3. |
+| js-synthesizer | BSD-3-Clause + dependencies | BSD-3-Clause; bundles FluidSynth (LGPL-2.1) | Correct. |
+| Howler.js | MIT | MIT (2.2.4) | Correct. |
+| SoundTouchJS | LGPL | LGPL-2.1 (0.3.0) | Correct; version 2.1. |
+| WaveSurfer.js | BSD-3-Clause | BSD-3-Clause (8.1.6) | Correct. |
+| Pitchy | MIT | MIT (4.1.0, 2024-01-04) | Correct. |
+| PitchDetect | MIT | MIT (cwilso/PitchDetect) | Correct; a demo rather than a maintained package. |
+| Basic Pitch (Spotify) | Apache 2.0 | Apache-2.0 (`@spotify/basic-pitch` 1.0.1) | Correct. |
+| CREPE | MIT | MIT (marl/crepe) | Correct for the code; model weights not checked. |
+| OpenUtau | MIT | MIT (stakira/OpenUtau) | Correct for the code; voice banks have their own licenses. |
+| DiffSinger | Apache 2.0 | **MIT** (openvpi/DiffSinger, branch master) | **Differs**: the repository license file is MIT. Models and voice data have their own terms. |
+| ONNX Runtime Web | MIT | MIT (1.31.1) | Correct; 150 MB unpacked package. |
+| JSZip | MIT or GPL v3 | MIT OR GPL-3.0-or-later (3.10.2) | Correct (GPL 3.0 or later). Already bundled inside OSMD. |
+| Bravura | SIL OFL | SIL OFL 1.1 | Correct. |
+| i18next | MIT | MIT (27.2.17) | Correct. |
+| Lucide | ISC | ISC (1.96.0) | Correct. |
+| Workbox | MIT | MIT (`workbox-window` 7.4.1) | Correct. |
+| Dexie.js | Apache 2.0 | Apache-2.0 (4.4.7) | Correct. |
+
+## Later stages: pitch feedback and singing synthesis
+
+Recorded for Stage 4 (vocal training) and Stage 5 (singing synthesis); not part of Stage 1.
+
+- **Pitch feedback (Stage 4):** start with **Pitchy** (MIT, 33 KB unpacked), which estimates the fundamental frequency in JavaScript. The error in cents is e = 1200 · log2(f_sung / f_target), shown as above or below the target note. Microphone audio stays on the device and is opt-in. CREPE (neural, MIT) and Basic Pitch (Apache-2.0, audio to notes) are heavier options if Pitchy is not robust enough for choral voices.
+- **Singing synthesis (Stage 5):** OpenUtau (MIT) and DiffSinger (MIT code), possibly run with ONNX Runtime Web (MIT). Prefer rendering the four voices ahead of time and storing the audio with the score, so phones do not run the models. Every voice bank and model needs its own license check, separate from the code.
+
 ## Proposed canonical score model
 
 The model is plain data, serializable to JSON, independent of any renderer. Times are rational numbers of whole notes (`num/den`) so that triplets stay exact; milliseconds exist only in the playback timeline.
@@ -174,7 +227,7 @@ RenderMap (per renderer)
   eventId -> SVG element ids
 ```
 
-Each renderer adapter must provide the `RenderMap`. For Verovio this means matching our event IDs to its note IDs by part, measure and onset; preserving MusicXML element IDs through Verovio has not been tested and should be tried first.
+Each renderer adapter must provide the `RenderMap`. For OSMD this means walking the cursor and matching our events by part and onset to each graphical note's SVG group (`getSVGGElement()`). For Verovio it means matching our event IDs to its note IDs by part, measure and onset; preserving MusicXML element IDs through Verovio has not been tested.
 
 ## Acceptance tests proposed for Stage 1
 
@@ -198,14 +251,14 @@ Browser and device tests (manual checklist first, automated later):
 
 ## Decision gates for the maintainer
 
-1. Approve Verovio as the first renderer, or ask for OSMD first, and approve opening `.mscz` in Stage 1 through webmscore conversion (see "MuseScore in the browser"). Gate: if Verovio's first load on the test phone is unacceptable, switch to OSMD behind the same adapter.
-2. Approve the own-scheduler Web Audio design and the SONiVOX sound set.
+1. Approve OSMD as the first renderer, with Verovio as fallback, and approve opening `.mscz` in Stage 1 through webmscore conversion (see "MuseScore in the browser"). Gate: if OSMD's single-line layout or scrolling fails on the test phone, switch to Verovio behind the same adapter.
+2. Approve Tone.js for the transport and the SONiVOX sound set.
 3. Agree on the editorial policy for the Chorus edition of Ave Verum (CC0 1.0, decided) before transcription starts.
 4. Approve the canonical model as the Stage 1 starting point.
 
 ## Not verified
 
-- Real browser rendering, mobile performance and audio of any library.
+- Real browser rendering, mobile performance and audio of any library, including Tone.js.
 - Availability and terms of a 1605 *Gradualia* facsimile; CPDL licenses and files; FluidR3_GM and MuseScore_General licenses; fonts embedded in Verovio.
 - spessasynth_lib future-time scheduling; alphaTab horizontal layout.
 - webmscore with `.mscz` files from MuseScore 4.1 or later, in a browser and on phones; the official `app-web` build (not built or run).

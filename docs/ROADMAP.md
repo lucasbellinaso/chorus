@@ -17,10 +17,10 @@ Continuous horizontal notation, fixed playhead, active note/rest and lyric highl
 Expand legally redistributable repertoire with provenance metadata. Improve MusicXML coverage and MSCX/MSCZ support (native reading or the official MuseScore web build, if it gains a usable API). Add search and filters.
 
 ## 4 — Optional vocal training
-Listen, Sing Along and Challenge modes; opt-in local pitch/rhythm feedback, calibration and accessible noncompetitive feedback.
+Listen, Sing Along and Challenge modes; opt-in local pitch/rhythm feedback, calibration and accessible noncompetitive feedback. Candidate: Pitchy (MIT), with CREPE (MIT) or Basic Pitch (Apache-2.0) if needed.
 
 ## 5 — Editor and advanced features
-Incremental score editing and export, licensed singing synthesis, conductor-led group synchronization feasibility study. No commitment to full MuseScore parity.
+Incremental score editing and export (Smoosic, MIT, and MuseScore as references), licensed singing synthesis (OpenUtau and DiffSinger, both MIT code, with voice banks and models checked separately; prefer pre-rendered voices), conductor-led group synchronization feasibility study. No commitment to full MuseScore parity.
 
 ## Release policy
 Prefer small PRs, tests and documented limitations. Avoid scope expansion before the first release is stable.

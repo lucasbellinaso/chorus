@@ -19,7 +19,7 @@ Use the audio clock as the playback authority and render visual position from it
 ## Candidate technologies
 Web Audio API, AudioWorklet, TypeScript, SVG, OpenSheetMusicDisplay, VexFlow, Verovio, Tone.js and optional WebAssembly. These are candidates, not selected dependencies.
 
-Stage 0 proposal, pending approval: Verovio as the first notation renderer behind an adapter, OpenSheetMusicDisplay as fallback; a project-owned MusicXML importer and canonical model; Web Audio API with a project-owned look-ahead scheduler and sampler, starting with the Apache-2.0 SONiVOX EAS choir presets. See [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
+Stage 0 proposal, pending approval: OpenSheetMusicDisplay as the first notation renderer behind an adapter, Verovio as fallback; a project-owned MusicXML importer and canonical model; Tone.js for the transport and scheduling on the Web Audio clock, with sampled SONiVOX EAS choir presets (Apache-2.0); webmscore loaded on demand to convert `.mscz` to MusicXML; Pitchy for later pitch feedback. See [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
 
 ## MuseScore investigation
 Review official MuseScore Studio modules, GPL terms, Qt dependencies, third-party notices, MSCX/MSCZ parsing, engraving and playback boundaries. Compare selective TypeScript ports, WebAssembly and independent standards-based implementations. Record upstream revisions, licenses and feasibility before reuse; a full port is not an MVP requirement.

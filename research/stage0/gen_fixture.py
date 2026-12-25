@@ -1,5 +1,7 @@
 # Generates a small synthetic SATB MusicXML fixture (original material, not Byrd).
+# Usage: gen_fixture.py OUT [REPEATS]  (REPEATS > 1 repeats the 4 bars, for layout tests)
 import sys
+REPEATS = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 parts = {
  # (name, abbr, clef(sign,line,octchange), notes) ; note = (step,alter,octave,dur_in_eighths,type,lyric,syllabic,tie) or ('rest',dur,type)
  'S': ('Soprano','S',('G',2,0),[
@@ -32,7 +34,7 @@ for k,(n,a,c,_) in parts.items():
 out.append('</part-list>')
 for k,(n,a,c,meas) in parts.items():
   out.append(f'<part id="P{k}">')
-  for i,m in enumerate(meas,1):
+  for i,m in enumerate(meas*REPEATS,1):
     out.append(f'<measure number="{i}">')
     if i==1:
       s,l,o=c
@@ -50,7 +52,7 @@ for k,(n,a,c,meas) in parts.items():
       if tie: x+=f'<notations><tied type="{tie}"/></notations>'
       if ly: x+=f'<lyric number="1"><syllabic>{sy}</syllabic><text>{ly}</text></lyric>'
       out.append(x+'</note>')
-    if i==4: out.append('<barline location="right"><bar-style>light-heavy</bar-style></barline>')
+    if i==4*REPEATS: out.append('<barline location="right"><bar-style>light-heavy</bar-style></barline>')
     out.append('</measure>')
   out.append('</part>')
 out.append('</score-partwise>')

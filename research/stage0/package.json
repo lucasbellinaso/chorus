@@ -8,7 +8,9 @@
     "verovio": "node spike-verovio.mjs fixtures/satb-synthetic.musicxml",
     "osmd": "node spike-osmd.mjs fixtures/satb-synthetic.musicxml",
     "alphatab": "node spike-alphatab.mjs fixtures/satb-synthetic.musicxml",
-    "webmscore": "node spike-webmscore.mjs fixtures/satb-synthetic.musicxml"
+    "webmscore": "node spike-webmscore.mjs fixtures/satb-synthetic.musicxml",
+    "flow": "node spike-flow.mjs fixtures/satb-synthetic-32bars.musicxml",
+    "fixture32": "python3 -I gen_fixture.py fixtures/satb-synthetic-32bars.musicxml 8"
   },
   "devDependencies": {
     "@coderline/alphatab": "1.9.0",
