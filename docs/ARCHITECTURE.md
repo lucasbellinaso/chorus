@@ -25,7 +25,7 @@ Stage 0 proposal, pending approval: OpenSheetMusicDisplay as the first notation 
 Review official MuseScore Studio modules, GPL terms, Qt dependencies, third-party notices, MSCX/MSCZ parsing, engraving and playback boundaries. Compare selective TypeScript ports, WebAssembly and independent standards-based implementations. Record upstream revisions, licenses and feasibility before reuse; a full port is not an MVP requirement.
 
 ## Future work
-Editor and group synchronization. Microphone pitch feedback and singing synthesis are out of scope (maintainer decision, 2026-12-25; see [ROADMAP](ROADMAP.md#out-of-scope)). WebRTC may require signaling and relay infrastructure; do not promise serverless cross-device synchronization without validation.
+Recording each part inside Chorus and sharing `.chorus` packages with the score and recordings (roadmap Stage 3; recording is local and opt-in, aligned by compensating microphone and output latency), editor and group synchronization. Microphone pitch feedback and singing synthesis are out of scope (maintainer decision, 2026-12-25; see [ROADMAP](ROADMAP.md#out-of-scope)). WebRTC may require signaling and relay infrastructure; do not promise serverless cross-device synchronization without validation.
 
 ## Validation
 Use the Chorus edition of William Byrd's Ave Verum Corpus, transcribed from the 1605 *Gradualia* print (see LICENSING), plus the synthetic SATB fixture in `research/stage0/fixtures`. Verify SATB parts, timing, lyrics, seeking, loops, independent gain and responsive rendering on Android, iOS and desktop. Add synthetic fixtures for rests, ties, repeats, tempo changes and polyphony. Establish latency and performance targets from measurements.

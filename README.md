@@ -11,6 +11,7 @@ A conductor shares a link; singers open it on their phones and rehearse without 
 - **Library:** discover and share legally redistributable scores.
 - **Trainer:** select a voice, mix parts, adjust tempo, loop passages and follow synchronized notation and lyrics.
 - **Flow Mode:** continuous horizontal notation moving past a fixed playhead, with the active note and syllable highlighted.
+- **Recordings:** each section records its part inside Chorus; the conductor shares the score and recordings as one `.chorus` file (planned after Flow Mode).
 - **Editor:** progressive score editing and format compatibility, after the Trainer is stable.
 
 ## First release

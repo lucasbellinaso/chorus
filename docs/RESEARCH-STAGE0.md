@@ -171,7 +171,7 @@ The maintainer's list (2026-12-25) was checked against npm package metadata and 
 | Verovio | LGPL v3 | LGPL-3.0-only (6.5.0) | Correct. |
 | MuseScore Studio | GPL v3 | GPL version 3 only, with a font exception | Correct; not "or later". |
 | abcjs | MIT | MIT (6.7.3) | Correct; reads ABC, not MusicXML. |
-| Smoosic | MIT | MIT (npm 2.0.7, repository LICENSE.md) | Correct. The npm package is 96.9 MB unpacked; usable as a reference for the Stage 4 editor. |
+| Smoosic | MIT | MIT (npm 2.0.7, repository LICENSE.md) | Correct. The npm package is 96.9 MB unpacked; usable as a reference for the Stage 5 editor. |
 | Tone.js | MIT | MIT (15.1.22) | Correct. |
 | FluidSynth | LGPL | LGPL-2.1 | Correct; compatible with GPLv3. |
 | js-synthesizer | BSD-3-Clause + dependencies | BSD-3-Clause; bundles FluidSynth (LGPL-2.1) | Correct. |
