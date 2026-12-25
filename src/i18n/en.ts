@@ -21,6 +21,7 @@ export const en = {
   'voice.label': 'My voice',
   'voice.all': 'All',
   'voice.hint': 'Your voice is played louder and the others are dimmed in the score.',
+  'voice.onlyMine': 'Show only my voice in the score',
   'open.button': 'Open score',
   'open.hint': 'MusicXML (.musicxml, .xml, .mxl) or MuseScore (.mscz). The file stays on your device.',
   'seek.label': 'Position in the score',

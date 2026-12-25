@@ -21,6 +21,7 @@ export const pt: Messages = {
   'voice.label': 'Minha voz',
   'voice.all': 'Todas',
   'voice.hint': 'Sua voz toca mais alto e as outras ficam esmaecidas na partitura.',
+  'voice.onlyMine': 'Mostrar só a minha voz na partitura',
   'open.button': 'Abrir partitura',
   'open.hint': 'MusicXML (.musicxml, .xml, .mxl) ou MuseScore (.mscz). O arquivo fica no seu aparelho.',
   'seek.label': 'Posição na partitura',

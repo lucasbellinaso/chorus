@@ -77,3 +77,22 @@ describe('render map matching rules', () => {
     expect(buildRenderMap(score, [{ ...glyph(1, 'x'), step: 'B' }]).unmatched).toBe(1);
   });
 });
+
+describe('individual-part view', () => {
+  it('draws only the chosen voice and links every one of its notes', async () => {
+    const { NotationView } = await import('../src/notation/osmd-view');
+    const xml = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
+    const score = parseMusicXml(xml);
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'offsetWidth', { value: 800 });
+    document.body.append(container);
+    const view = new NotationView(container);
+    await view.load(xml, score);
+    const all = view.renderMap.elements.size;
+    view.showOnlyPart('PT');
+    const tenor = score.events.filter((e) => e.partId === 'PT').map((e) => e.id).sort();
+    expect([...view.renderMap.elements.keys()].sort()).toEqual(tenor);
+    view.showOnlyPart(null);
+    expect(view.renderMap.elements.size).toBe(all);
+  });
+});
