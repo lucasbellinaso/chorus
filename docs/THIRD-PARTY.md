@@ -1,0 +1,17 @@
+# Third-party inventory
+
+Every dependency, with its license, why it is used and whether it ships in the built site. Update this file in the same PR that adds, removes or upgrades a dependency. Licenses were read from each package's `package.json` on the date shown.
+
+## Shipped in the built site
+
+None yet.
+
+## Development only (not shipped)
+
+| Package | Version | License | Purpose | Checked |
+|---|---|---|---|---|
+| vite | 8.4.6 | MIT | Dev server and static build | 2026-12-25 |
+| vitest | 5.1.2 | MIT | Automated tests | 2026-12-25 |
+| typescript | 7.1.2 | Apache-2.0 | Type checking | 2026-12-25 |
+
+Transitive development packages are listed in `package-lock.json`.

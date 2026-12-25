@@ -8,7 +8,18 @@ Audit MuseScore reuse and dependencies; evaluate browser notation and audio libr
 Decided on 2026-12-25: the validation score will be a Chorus edition transcribed from the 1605 *Gradualia* print and published as MusicXML under CC0 1.0, with documented provenance and editorial policy; the Harry Boulton 2017 edition is a checking reference only.
 
 ## 1 — Trainer MVP
-Import a supported MusicXML score; open a bundled score by URL; open a MusicXML or MXL file chosen from the user's device, processed locally and never uploaded; proposed: open a `.mscz` file by converting it to MusicXML with webmscore, loaded only when needed, if files from current MuseScore 4 versions load correctly; render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
+Started on 2026-12-25. Import a supported MusicXML score; open a bundled score by URL; open a MusicXML or MXL file chosen from the user's device, processed locally and never uploaded; open a `.mscz` file by converting it to MusicXML with webmscore, loaded only when needed, if files from current MuseScore 4 versions load correctly; share a score as a link that carries the compressed MusicXML after `#`, so a conductor can send it in a messaging app and singers open it directly (decided on 2026-12-25; the fragment never reaches the server, and long scores fall back to opening the file); render notation; play SATB simultaneously with independent gain, mute and solo; select and highlight a part; implement play/pause, seek, tempo and passage looping. Provide mobile-friendly PT/EN/ES UI.
+
+Approved on 2026-12-25: OpenSheetMusicDisplay for notation (Verovio as fallback), highlighting the sounding note directly in the SVG; Tone.js on the Web Audio clock for playback.
+
+Planned pull requests, each on its own branch and stacked on the previous one:
+1. Project base: Vite, TypeScript, Vitest, centralized PT/EN/ES strings, CI and Pages workflow.
+2. Canonical model, MusicXML/MXL importer and playback timeline, with the Stage 0 fixture tests.
+3. Audio with Tone.js: transport, per-part volume, mute and solo.
+4. Notation with OpenSheetMusicDisplay and highlighting of sounding notes.
+5. Rehearsal controls: play/pause, seek, tempo, passage loop, voice selection, open file, bundled score by URL.
+6. Score link: compressed MusicXML in the URL fragment, size limit and warning.
+7. `.mscz` through on-demand webmscore conversion.
 
 ## 2 — Flow Mode (first public release requirement)
 Continuous horizontal notation, fixed playhead, active note/rest and lyric highlighting, selected voice emphasis, full-score and individual-part views. Verify visual/audio synchronization and mobile performance. Add offline caching and shareable rehearsal settings. Release only after core mobile rehearsal works reliably.
