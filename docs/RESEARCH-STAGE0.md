@@ -9,7 +9,7 @@ Date of the checks: 2026-12-25. Versions are the npm `latest` tags on that date.
 - **Audio:** use the **Web Audio API directly** with our own look-ahead scheduler and a small sampler (`AudioBufferSourceNode` with loop points, one `GainNode` per part). Start with the Apache-2.0 **SONiVOX EAS** SoundFont presets "Choir Aahs" and "Voice Oohs". Keep `spessasynth_lib` (Apache-2.0) as the candidate if a full SoundFont synth is needed. Tone.js is not needed.
 - **Parsing and model:** write our own MusicXML importer (supported subset) into the canonical model below. Renderers and audio read the model; neither owns it.
 - **MuseScore:** no code reuse for the MVP. GPL-3.0 terms are compatible, but the code is C++ tied to Qt, and its web build is labelled experimental for internal use. Revisit for MSCX/MSCZ import in Stage 3.
-- **Ave Verum Corpus:** the maintainer chose on 2026-12-25 to make a **Chorus edition transcribed from the original 1605 print (Gradualia)** and publish it as MusicXML under a free license (CC0 or CC BY, still to be confirmed), and to let users **open their own MusicXML files locally**. The 2017 PDF edition by Harry Boulton is used only as a reference for checking notes and text. No score was added in this PR.
+- **Ave Verum Corpus:** the maintainer chose on 2026-12-25 to make a **Chorus edition transcribed from the original 1605 print (Gradualia)** and publish it as MusicXML under CC0 1.0 (chosen the same day), and to let users **open their own MusicXML files locally**. The 2017 PDF edition by Harry Boulton is used only as a reference for checking notes and text. No score was added in this PR.
 
 ## Method
 
@@ -78,7 +78,7 @@ Read from `github.com/musescore/MuseScore`, branch `main`, on 2026-12-25 (no com
 
 ### Decision
 
-1. **Chorus edition from the 1605 source.** The composition is in the public domain; each modern edition has its own rights. Chorus will make its own edition, transcribed from a public-domain source of the first print (William Byrd, *Gradualia*, book 1, London, 1605), and publish the MusicXML under CC0 or CC BY (maintainer to choose). Every editorial decision is recorded with the file.
+1. **Chorus edition from the 1605 source.** The composition is in the public domain; each modern edition has its own rights. Chorus will make its own edition, transcribed from a public-domain source of the first print (William Byrd, *Gradualia*, book 1, London, 1605), and publish the MusicXML under CC0 1.0 (chosen by the maintainer on 2026-12-25). Every editorial decision is recorded with the file.
 2. **User-provided files.** The Trainer opens a MusicXML or MXL file chosen by the user from their device. The file is processed in the browser and is not uploaded or added to the repository.
 
 ### Reference edition (for checking only)
@@ -99,7 +99,7 @@ These are places to search; none was reachable from the research environment, so
 - That the copy is the 1605 edition (the 1610 reissue also exists) and contains all four voices; part-books may survive incomplete.
 - Editorial policy, written down before transcribing: note values (original or halved), modern clefs for original clefs, pitch level, barring, text underlay and spelling, *musica ficta* shown as editorial accidentals, and how errors in the print are corrected.
 - A note-by-note comparison against a second edition (the Boulton PDF and, if reachable, a CPDL edition), recording every difference and how it was resolved.
-- The chosen license (CC0 or CC BY) and the provenance record required by [LICENSING](LICENSING.md).
+- The CC0 1.0 dedication in the file and the provenance record required by [LICENSING](LICENSING.md).
 
 ## Proposed canonical score model
 
@@ -155,7 +155,7 @@ Browser and device tests (manual checklist first, automated later):
 
 1. Approve Verovio as the first renderer, or ask for OSMD first. Gate: if Verovio's first load on the test phone is unacceptable, switch to OSMD behind the same adapter.
 2. Approve the own-scheduler Web Audio design and the SONiVOX sound set.
-3. Choose CC0 or CC BY for the Chorus edition of Ave Verum, and agree on the editorial policy before transcription starts.
+3. Agree on the editorial policy for the Chorus edition of Ave Verum (CC0 1.0, decided) before transcription starts.
 4. Approve the canonical model as the Stage 1 starting point.
 
 ## Not verified
