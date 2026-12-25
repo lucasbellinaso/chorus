@@ -20,6 +20,9 @@ A notice that allows a file to be copied and distributed does not by itself allo
 The Trainer may open MusicXML files chosen by the user on their own device. Such files are processed locally, are not uploaded and are not added to the repository or library; responsibility for their rights stays with the user.
 
 ## Privacy
-No mandatory accounts or tracking. Chorus does not use the microphone. Review any future external services separately.
+No mandatory accounts or tracking. Chorus will use the microphone only for the planned, opt-in recording feature (roadmap Stage 3): it asks permission explicitly, keeps recordings on the device and never uploads them; sharing happens only when the user exports a `.chorus` package. Review any future external services separately.
+
+## Recordings in `.chorus` packages
+A recording belongs to the singers who made it. The package manifest records who recorded each part and their permission to share it with the choir, separately from the score's license.
 
 This document is a project policy proposal, not a formal legal opinion.
