@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
-import { buildTimeline, eventStartMs, loopRangeForMeasures } from '../src/timeline/timeline';
+import { buildTimeline, eventStartMs, loopRangeForMeasures, stepMeasure } from '../src/timeline/timeline';
 import { isSafeScorePath, parseSettings, serializeSettings } from '../src/ui/url-state';
 import { scoreXml } from './helpers';
 
@@ -58,5 +58,16 @@ describe('passage loop and note seeking', () => {
   it('finds where a tapped note is first played', () => {
     expect(eventStartMs(satb, 'PT-m1-v1-e2')).toBeCloseTo(5000, 3);
     expect(eventStartMs(satb, 'nope')).toBeUndefined();
+  });
+
+  it('steps back and forward one bar at a time', () => {
+    const starts = satb.measures.map((m) => m.startMs);
+    // Inside bar 2: back goes to its start; right at its start, to bar 1.
+    expect(stepMeasure(satb, starts[1]! + 1000, -1)).toBe(starts[1]);
+    expect(stepMeasure(satb, starts[1]! + 100, -1)).toBe(starts[0]);
+    expect(stepMeasure(satb, 0, -1)).toBe(0);
+    expect(stepMeasure(satb, starts[1]! + 100, 1)).toBe(starts[2]);
+    const last = starts[starts.length - 1]!;
+    expect(stepMeasure(satb, last + 50, 1)).toBe(last);
   });
 });

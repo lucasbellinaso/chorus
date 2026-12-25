@@ -245,3 +245,19 @@ export function loopRangeForMeasures(timeline: PlaybackTimeline, fromIndex: numb
 export function eventStartMs(timeline: PlaybackTimeline, eventId: string): number | undefined {
   return timeline.events.find((e) => e.eventId === eventId)?.startMs;
 }
+
+/**
+ * Where the previous/next measure buttons go from time ms. Back goes to the
+ * start of the current measure, or to the previous one when already within
+ * graceMs of the start (like a music player's back button); forward goes to
+ * the start of the next measure, staying put at the last one.
+ */
+export function stepMeasure(timeline: PlaybackTimeline, ms: number, direction: -1 | 1, graceMs = 400): number {
+  const list = timeline.measures;
+  if (list.length === 0) return 0;
+  const i = measureInstanceAt(timeline, ms);
+  const current = list[i]!;
+  if (direction > 0) return list[Math.min(i + 1, list.length - 1)]!.startMs;
+  if (ms - current.startMs > graceMs) return current.startMs;
+  return list[Math.max(0, i - 1)]!.startMs;
+}

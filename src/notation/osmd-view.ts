@@ -3,14 +3,21 @@
 // toggling a CSS class on their SVG groups (no re-render while playing).
 // OSMD is imported on demand so the page shell loads first.
 import type { Score } from '../model/score';
+import type { PlaybackTimeline } from '../timeline/timeline';
+import { buildFlowTrack, flowX, playedCount, type FlowTrack, type MeasureSpan } from './flow';
 import { buildRenderMap, type GlyphInfo, type RenderMap } from './render-map';
 import { revealOffsets, unionBox, visibleArea } from './reveal';
+
+/** Page: systems stacked down the page. Flow: one line sliding under a fixed playhead. */
+export type NotationLayout = 'page' | 'flow';
+const UNIT_IN_PIXELS = 10; // OSMD drawing unit, before zoom
 
 type OsmdModule = typeof import('opensheetmusicdisplay');
 type Osmd = InstanceType<OsmdModule['OpenSheetMusicDisplay']>;
 
 const ACTIVE_CLASS = 'chorus-active';
 const DIMMED_CLASS = 'chorus-dimmed';
+const PLAYED_CLASS = 'chorus-played';
 // MusicXML pitch names indexed by OSMD's NoteEnum value (semitones above C).
 const STEP_BY_SEMITONE: Record<number, string> = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
 
@@ -44,6 +51,10 @@ export function collectGlyphs(osmd: Osmd, OctaveXmlDifference: number): GlyphInf
               isRest: note.isRest(),
               element,
             };
+            const words = staffEntry.LyricsEntries.filter((l) => l.LyricsEntry.Parent === voiceEntry)
+              .map((l) => l.GraphicalLabel.SVGNode)
+              .filter((n): n is Element => n instanceof Element);
+            if (words.length > 0) glyph.lyrics = words;
             if (pitch) {
               glyph.step = STEP_BY_SEMITONE[pitch.FundamentalNote];
               glyph.octave = pitch.Octave + OctaveXmlDifference;
@@ -60,7 +71,7 @@ export function collectGlyphs(osmd: Osmd, OctaveXmlDifference: number): GlyphInf
 export class NotationView {
   private osmd: Osmd | undefined;
   private score: Score | undefined;
-  private map: RenderMap<Element> = { elements: new Map(), unmatched: 0 };
+  private map: RenderMap<Element> = { elements: new Map(), lyrics: new Map(), unmatched: 0 };
   private owners = new Map<Element, string>();
   private active = new Set<string>();
   private emphasizedPart: string | null = null;
@@ -68,13 +79,29 @@ export class NotationView {
   private lastWidth = 0;
   private renderTimer = 0;
   private octaveXmlDifference = 3;
+  private xml = '';
+  private layout: NotationLayout = 'page';
+  private timeline: PlaybackTimeline | undefined;
+  private track: FlowTrack = { times: [], xs: [] };
+  private lastOffset = Number.NaN;
+  private onlyPart: string | null = null;
+  /** Drawn events sorted by x, for marking the ones already played. */
+  private byX: Array<{ x: number; id: string }> = [];
+  private played = 0;
 
   constructor(private readonly container: HTMLElement) {}
 
-  async load(xml: string, score: Score): Promise<void> {
+  get currentLayout(): NotationLayout {
+    return this.layout;
+  }
+
+  async load(xml: string, score: Score, layout: NotationLayout = this.layout, timeline?: PlaybackTimeline): Promise<void> {
     const { OpenSheetMusicDisplay, Pitch } = await loadOsmd();
     this.octaveXmlDifference = Pitch.OctaveXmlDifference;
     this.score = score;
+    this.xml = xml;
+    this.layout = layout;
+    this.timeline = timeline;
     this.osmd ??= new OpenSheetMusicDisplay(this.container, {
       backend: 'svg',
       autoResize: false, // we re-render ourselves so the render map stays in step
@@ -87,12 +114,16 @@ export class NotationView {
       drawPartAbbreviations: true,
       followCursor: false,
     });
+    // OSMD reads this option at load time only, so switching layout reloads.
+    this.osmd.setOptions({ renderSingleHorizontalStaffline: layout === 'flow' });
+    this.container.classList.toggle('flow', layout === 'flow');
     await this.osmd.load(xml);
+    this.applyPartVisibility();
     this.render();
     if (!this.resizeObserver && typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
         const width = this.container.clientWidth;
-        if (Math.abs(width - this.lastWidth) < 8) return;
+        if (Math.abs(width - this.lastWidth) < 8) return; // in flow layout this catches turning the phone
         window.clearTimeout(this.renderTimer);
         this.renderTimer = window.setTimeout(() => this.render(), 150);
       });
@@ -104,7 +135,9 @@ export class NotationView {
   render(): void {
     if (!this.osmd || !this.score) return;
     this.lastWidth = this.container.clientWidth;
+    this.osmd.zoom = 1;
     this.osmd.render();
+    if (this.layout === 'flow') this.fitFlowHeight();
     this.map = buildRenderMap(this.score, collectGlyphs(this.osmd, this.octaveXmlDifference));
     this.owners = new Map();
     for (const [id, els] of this.map.elements) for (const el of els) this.owners.set(el, id);
@@ -112,6 +145,91 @@ export class NotationView {
     this.active = new Set();
     this.highlight(previous);
     this.applyEmphasis();
+    this.buildTrack();
+  }
+
+  /**
+   * Flow layout on a short screen (a phone turned sideways): shrink the line
+   * so every staff fits the score box's height, down to 55 %.
+   */
+  private fitFlowHeight(): void {
+    const svg = this.container.querySelector('svg');
+    const limit = Number.parseFloat(getComputedStyle(this.container).maxHeight);
+    if (!this.osmd || !svg || !Number.isFinite(limit) || limit <= 0) return;
+    const height = svg.getBoundingClientRect().height;
+    if (height <= limit) return;
+    const zoom = Math.max(0.55, Math.floor((limit / height) * 100) / 100);
+    this.osmd.zoom = zoom;
+    this.osmd.render();
+  }
+
+  /** Switches between page and flow layout, keeping the open score. */
+  async setLayout(layout: NotationLayout): Promise<void> {
+    if (layout === this.layout || !this.score || !this.xml) {
+      this.layout = layout;
+      return;
+    }
+    await this.load(this.xml, this.score, layout, this.timeline);
+  }
+
+  /** Gives the playback timeline used to move the score in flow layout. */
+  setTimeline(timeline: PlaybackTimeline): void {
+    this.timeline = timeline;
+    this.buildTrack();
+  }
+
+  /** Measures where each drawn note and measure sits on the line. */
+  private buildTrack(): void {
+    this.lastOffset = Number.NaN;
+    this.track = { times: [], xs: [] };
+    this.byX = [];
+    this.played = 0;
+    const svg = this.container.querySelector('svg');
+    if (this.layout !== 'flow' || !this.osmd || !this.timeline || !svg) return;
+    const origin = svg.getBoundingClientRect().left;
+    const eventX = new Map<string, number>();
+    for (const [id, els] of this.map.elements) {
+      let x = Number.POSITIVE_INFINITY;
+      for (const el of els) {
+        const head = el.querySelector('.vf-notehead') ?? el;
+        const box = head.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        x = Math.min(x, box.left + box.width / 2 - origin);
+      }
+      if (Number.isFinite(x)) eventX.set(id, x);
+    }
+    const scale = UNIT_IN_PIXELS * this.osmd.zoom;
+    const spans = new Map<number, MeasureSpan>();
+    for (const row of this.osmd.GraphicSheet.MeasureList) {
+      const measure = row.find((m) => m);
+      if (!measure) continue;
+      const box = measure.PositionAndShape;
+      const start = box.AbsolutePosition.x * scale;
+      spans.set(measure.parentSourceMeasure.measureListIndex, { start, end: start + box.Size.width * scale });
+    }
+    this.track = buildFlowTrack(this.timeline, eventX, spans);
+    this.byX = [...eventX].map(([id, x]) => ({ id, x })).sort((a, b) => a.x - b.x);
+  }
+
+  /**
+   * Flow layout: slides the drawing so the score position for this playback
+   * time sits under the playhead (a fraction of the visible width from the
+   * left). Cheap enough for every animation frame: one CSS transform.
+   */
+  setFlowPosition(ms: number, playheadFraction = 0.3): void {
+    if (this.layout !== 'flow' || this.track.times.length === 0) return;
+    const page = this.container.querySelector<HTMLElement>('svg')?.parentElement;
+    if (!page) return;
+    const x = flowX(this.track, ms);
+    // Notes that have passed the line are drawn lighter. Only the events
+    // whose state changed since the last frame are touched.
+    const played = ms > 0 ? playedCount(this.byX, x) : 0;
+    for (let i = Math.min(played, this.played); i < Math.max(played, this.played); i++) this.setClass(this.byX[i]!.id, PLAYED_CLASS, i < played);
+    this.played = played;
+    const offset = Math.round((this.container.clientWidth * playheadFraction - x) * 2) / 2;
+    if (offset === this.lastOffset) return;
+    this.lastOffset = offset;
+    page.style.transform = `translate3d(${offset}px, 0, 0)`;
   }
 
   get renderMap(): RenderMap<Element> {
@@ -142,18 +260,23 @@ export class NotationView {
    * null. Re-renders the score, so call it only when the choice changes.
    */
   showOnlyPart(partId: string | null): void {
-    if (!this.osmd || !this.score) return;
-    const index = partId === null ? -1 : this.score.parts.findIndex((p) => p.id === partId);
-    const instruments = this.osmd.Sheet.Instruments;
+    this.onlyPart = partId;
+    if (this.applyPartVisibility()) this.render();
+  }
+
+  /** Sets OSMD instrument visibility from onlyPart; true if anything changed. */
+  private applyPartVisibility(): boolean {
+    if (!this.osmd || !this.score) return false;
+    const index = this.onlyPart === null ? -1 : this.score.parts.findIndex((p) => p.id === this.onlyPart);
     let changed = false;
-    instruments.forEach((instrument, i) => {
+    this.osmd.Sheet.Instruments.forEach((instrument, i) => {
       const visible = index < 0 || i === index;
       if (instrument.Visible !== visible) {
         instrument.Visible = visible;
         changed = true;
       }
     });
-    if (changed) this.render();
+    return changed;
   }
 
   /** Dims every part except partId; null shows all parts equally. */
@@ -168,6 +291,7 @@ export class NotationView {
    * window and above the fixed bar of height bottomInset.
    */
   revealActive(scroller: HTMLElement = this.container, bottomInset = 0): void {
+    if (this.layout === 'flow') return; // the line moves under the playhead instead
     const boxes: DOMRect[] = [];
     for (const id of this.active) for (const el of this.map.elements.get(id) ?? []) boxes.push(el.getBoundingClientRect());
     const active = unionBox(boxes);
@@ -188,5 +312,6 @@ export class NotationView {
 
   private setClass(eventId: string, cls: string, on: boolean): void {
     for (const el of this.map.elements.get(eventId) ?? []) el.classList.toggle(cls, on);
+    for (const el of this.map.lyrics.get(eventId) ?? []) el.classList.toggle(cls, on);
   }
 }

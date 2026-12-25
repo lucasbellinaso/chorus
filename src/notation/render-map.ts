@@ -16,10 +16,14 @@ export interface GlyphInfo<E = Element> {
   step?: string;
   octave?: number;
   element: E;
+  /** Lyric syllables drawn under this note, highlighted with it. */
+  lyrics?: E[];
 }
 
 export interface RenderMap<E = Element> {
   elements: Map<string, E[]>;
+  /** Lyric syllables of each event. */
+  lyrics: Map<string, E[]>;
   /** Glyphs that matched no event (for diagnostics). */
   unmatched: number;
 }
@@ -40,6 +44,7 @@ export function buildRenderMap<E>(score: Score, glyphs: Iterable<GlyphInfo<E>>):
   }
 
   const elements = new Map<string, E[]>();
+  const lyrics = new Map<string, E[]>();
   let unmatched = 0;
   for (const glyph of glyphs) {
     const candidates = (buckets.get(`${glyph.partIndex}|${glyph.measureIndex}`) ?? []).filter(
@@ -66,6 +71,11 @@ export function buildRenderMap<E>(score: Score, glyphs: Iterable<GlyphInfo<E>>):
     const list = elements.get(match.event.id);
     if (list) list.push(glyph.element);
     else elements.set(match.event.id, [glyph.element]);
+    if (glyph.lyrics?.length) {
+      const words = lyrics.get(match.event.id) ?? [];
+      for (const word of glyph.lyrics) if (!words.includes(word)) words.push(word); // chord notes share one syllable
+      lyrics.set(match.event.id, words);
+    }
   }
-  return { elements, unmatched };
+  return { elements, lyrics, unmatched };
 }
