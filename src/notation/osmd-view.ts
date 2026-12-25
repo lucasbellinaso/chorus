@@ -17,6 +17,7 @@ type Osmd = InstanceType<OsmdModule['OpenSheetMusicDisplay']>;
 
 const ACTIVE_CLASS = 'chorus-active';
 const DIMMED_CLASS = 'chorus-dimmed';
+const LOOP_CLASS = 'chorus-loop';
 // MusicXML pitch names indexed by OSMD's NoteEnum value (semitones above C).
 const STEP_BY_SEMITONE: Record<number, string> = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
 
@@ -84,6 +85,7 @@ export class NotationView {
   private track: FlowTrack = { times: [], xs: [], slopes: [] };
   private lastOffset = Number.NaN;
   private onlyPart: string | null = null;
+  private loopMarks: { from: number; to: number } | null = null;
   /** The moving drawing and the box width, cached so a frame reads no layout. */
   private page: HTMLElement | null = null;
   private boxWidth = 0;
@@ -159,6 +161,7 @@ export class NotationView {
     this.active = new Set();
     this.highlight(previous);
     this.applyEmphasis();
+    this.applyLoopMarks();
     this.buildTrack();
   }
 
@@ -320,6 +323,20 @@ export class NotationView {
     const next = revealOffsets(active, visible, { top: scroller.scrollTop, left: scroller.scrollLeft });
     if (Math.abs(next.top - scroller.scrollTop) > 1 || Math.abs(next.left - scroller.scrollLeft) > 1) {
       scroller.scrollTo({ ...next, behavior: 'smooth' });
+    }
+  }
+
+  /** Tints the notes of measures from..to (the repeated passage); null clears. */
+  markMeasures(range: { from: number; to: number } | null): void {
+    this.loopMarks = range;
+    this.applyLoopMarks();
+  }
+
+  private applyLoopMarks(): void {
+    if (!this.score) return;
+    const r = this.loopMarks;
+    for (const event of this.score.events) {
+      this.setClass(event.id, LOOP_CLASS, r !== null && event.measureIndex >= r.from && event.measureIndex <= r.to);
     }
   }
 

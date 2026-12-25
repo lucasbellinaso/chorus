@@ -241,3 +241,8 @@ body.has-transport-bar { padding-bottom: 120px; }
 .transport-bar .transport .icon-button { min-width: 44px; padding-left: 6px; padding-right: 6px; }
 .transport-bar .transport .play.icon-button { min-width: 64px; }
 @media (max-width: 370px) { .transport-bar .transport .icon-button { min-width: 40px; } .transport-bar .transport .play.icon-button { min-width: 52px; } }
+/* A-B repeat: badge on the button, tint on the repeated bars. */
+.icon-button { position: relative; }
+.ab-badge { position: absolute; top: 2px; right: 3px; font-size: 0.65rem; font-weight: 800; line-height: 1; padding: 1px 3px; border-radius: 4px; background: #f0b429; color: #17283c; }
+.ab-waiting { border-color: #f0b429; border-width: 2px; }
+.sheet .chorus-loop path, .sheet .chorus-loop rect { fill: #1f5d8c; stroke: #1f5d8c; }
