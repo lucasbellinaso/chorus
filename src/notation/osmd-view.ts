@@ -78,6 +78,18 @@ function toPartSet(parts: string | string[] | null): Set<string> | null {
 /** OSMD spacing, in its units of a tenth of a staff's height, for each layout. */
 /** Largest zoom of the flow line on a computer screen. */
 const MAX_DESKTOP_ZOOM = 1.8;
+/**
+ * Smallest zoom of the flow line, so notes and lyrics stay readable however
+ * many staves there are; below it the score box scrolls up and down instead.
+ * At zoom 1 a staff space (the gap between two lines) is 10 px. A computer
+ * keeps 8.5 px, about what four voices get on a 1366 × 768 screen; a phone
+ * held upright 6 px, about what four voices get there; a phone held
+ * sideways 4.4 px, as before.
+ */
+export function minFlowZoom(box: { desktop: boolean; height: number }): number {
+  if (box.desktop) return 0.85;
+  return box.height < 340 ? 0.44 : 0.6;
+}
 /** A wide screen with a mouse, where the score box is tall. */
 function bigScreen(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches;
@@ -93,6 +105,7 @@ export class NotationView {
   private owners = new Map<Element, string>();
   private active = new Set<string>();
   private emphasizedParts: Set<string> | null = null;
+  private focusParts: Set<string> | null = null;
   private resizeObserver: ResizeObserver | undefined;
   private lastWidth = 0;
   private renderTimer = 0;
@@ -193,13 +206,14 @@ export class NotationView {
     this.applyEmphasis();
     this.applyLoopMarks();
     this.buildTrack();
+    this.revealFocus();
   }
 
   /**
    * Flow layout: on a short screen (a phone turned sideways) shrink the line
    * so every staff fits the score box's height; on a computer grow it, up
-   * to 1.8 times, to fill that height. Shrinking goes down to 55 % (42 % in a
-   * short box, such as a phone held sideways).
+   * to 1.8 times, to fill that height. Shrinking stops at minFlowZoom; with
+   * more staves than that fits, the score box scrolls up and down.
    */
   private fitFlowHeight(): void {
     const svg = this.container.querySelector('svg');
@@ -217,7 +231,7 @@ export class NotationView {
     }
     // A short box (a phone held sideways) may shrink further, so every staff
     // still fits its height.
-    const floor = limit < 340 ? 0.42 : 0.55;
+    const floor = minFlowZoom({ desktop: bigScreen(), height: limit });
     const zoom = Math.max(floor, Math.floor((limit / height) * 100) / 100);
     this.osmd.zoom = zoom;
     this.osmd.render();
@@ -345,6 +359,43 @@ export class NotationView {
       }
     });
     return changed;
+  }
+
+  /**
+   * The singer's own parts: when the staves are taller than the score box,
+   * it scrolls up or down, smoothly, to keep these staves in view.
+   */
+  followParts(parts: string | string[] | null): void {
+    this.focusParts = toPartSet(parts);
+    this.revealFocus();
+  }
+
+  private revealFocus(): void {
+    const box = this.container;
+    if (this.layout !== 'flow' || !this.score || !this.focusParts) return;
+    if (box.scrollHeight <= box.clientHeight + 2) return;
+    const origin = box.getBoundingClientRect().top - box.scrollTop;
+    let top = Number.POSITIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    let seen = 0;
+    for (const event of this.score.events) {
+      if (!this.focusParts.has(event.partId)) continue;
+      const els = [...(this.map.elements.get(event.id) ?? []), ...(this.map.lyrics.get(event.id) ?? [])];
+      for (const el of els) {
+        const r = el.getBoundingClientRect();
+        if (r.height === 0) continue;
+        top = Math.min(top, r.top - origin);
+        bottom = Math.max(bottom, r.bottom - origin);
+      }
+      if (++seen > 400) break; // enough to know where the staves are
+    }
+    if (!Number.isFinite(top)) return;
+    const room = box.clientHeight;
+    const span = bottom - top;
+    // Centre the staves when they fit; otherwise show them from their top.
+    const wanted = span <= room - 16 ? top + span / 2 - room / 2 : top - 8;
+    const next = Math.max(0, Math.min(box.scrollHeight - room, Math.round(wanted)));
+    if (Math.abs(next - box.scrollTop) > 2) box.scrollTo({ top: next, behavior: 'smooth' });
   }
 
   /** Dims every part except the given ones; null (or none) shows all parts equally. */
