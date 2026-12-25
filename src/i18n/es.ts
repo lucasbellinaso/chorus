@@ -56,6 +56,7 @@ export const es: Messages = {
   'note.G': 'Sol',
   'note.A': 'La',
   'note.B': 'Si',
+  'player.soundsLoading': 'Cargando los sonidos de los instrumentos…',
   'menu.button': 'Menú',
   'pdf.button': 'PDF',
   'pdf.label': 'Descargar un PDF de las voces elegidas',

@@ -11,6 +11,14 @@ Every dependency, with its license, why it is used and whether it ships in the b
 | tone | 15.1.22 | MIT (© 2014-2020 Yotam Mann) | Audio transport and synthesis on the Web Audio clock | On first press of Play (separate chunk, about 78 KB gzipped) | 2026-12-25 |
 | jspdf + svg2pdf.js | 4.2.1 + 2.10.0 | MIT (© James Hall, yWorks GmbH, Vitaly Puzrin); include fflate, fast-png, iobuffer, pako (MIT and Zlib), @babel/runtime, cssesc, svgpath, specificity, all MIT | "PDF" button: turns OSMD's A4 SVG pages into a vector PDF on the device | Only when a PDF is made (about 155 KB gzipped together). jsPDF's optional html2canvas, canvg and DOMPurify are mapped to a stub in `vite.config.ts` and not shipped | 2026-12-25 |
 
+## Sounds shipped in the built site
+
+| Asset | License | Purpose | Loaded | Checked |
+|---|---|---|---|---|
+| `public/samples/` (piano, choir, organ, strings; MP3, about 3.7 MB in all) | MIT. Rendered from MuseScore_General 0.2 ("MS Basic.sf3" in the MuseScore repository; FluidR3 © Frank Wen, FluidR3Mono © Michael Cowgill, adaptation © S. Christian Collins; piano from the public-domain "Splendid Grand" samples). License text in `public/samples/LICENSE.md` | Recorded sounds for playback: choir for the voices, piano for the voice being highlighted and for piano accompaniment, organ and strings for those parts | On first Play, only the files near the piece's range (typically 20 to 40 files, a few hundred KB); kept by the browser's cache | 2026-12-25 |
+
+Alternatives looked at: FluidR3_GM (MIT, the source of MuseScore_General, older piano) and Salamander Grand Piano (CC BY 3.0, larger). MuseScore_General was chosen because it is MIT, includes a better piano than FluidR3 and a choir sound, and is the SoundFont MuseScore itself ships. MuseScore's newer "Muse Sounds" are proprietary and were not used.
+
 ## Development only (not shipped)
 
 | Package | Version | License | Purpose | Checked |

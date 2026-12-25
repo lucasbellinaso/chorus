@@ -1,11 +1,14 @@
 // Tone.js implementation of AudioBackend. Tone.js is loaded only when the
 // user first presses play, so opening a score does not download audio code.
-// Sound: a synthesized tone per part, made in the browser (no samples to
-// download or license). Voices chosen for rehearsal switch to a bright piano
-// sound and the others to a soft background tone (see audio/timbre.ts).
+// Sound: recorded instrument samples (audio/samples.ts) once they have
+// downloaded: a choir sound for the voices, a piano for the voices chosen
+// for rehearsal, and piano, organ or strings for the accompaniment. Before
+// the samples arrive, or if they cannot be downloaded, each part falls back
+// to a synthesized tone made in the browser.
 import type { Part } from '../model/score';
 import { AudioBlockedError, type AudioBackend, type ClickLike, type VoiceLike } from './player';
 import type { Timbre } from './timbre';
+import { SAMPLE_SETS, kindsFor, noteFileName, notesToLoad, sampleKindFor, type SampleKind } from './samples';
 
 const START_TIMEOUT_MS = 3000;
 
@@ -21,6 +24,19 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
   const transport = Tone.getTransport();
   const toneContext = Tone.getContext();
 
+  // Downloaded sample buffers, shared by every part: kind -> MIDI note -> buffer.
+  const buffers = new Map<SampleKind, Map<number, InstanceType<typeof Tone.ToneAudioBuffer>>>();
+  let bufferVersion = 0;
+  const sampleUrl = (kind: SampleKind, midi: number) => new URL(`samples/${kind}/${noteFileName(midi)}.mp3`, document.baseURI).toString();
+  async function loadSamples(kind: SampleKind, notes: number[]): Promise<void> {
+    const have = buffers.get(kind) ?? new Map();
+    buffers.set(kind, have);
+    const missing = notes.filter((n) => !have.has(n));
+    const loaded = await Promise.all(missing.map(async (n) => [n, await Tone.ToneAudioBuffer.fromUrl(sampleUrl(kind, n))] as const));
+    for (const [n, buffer] of loaded) have.set(n, buffer);
+    if (loaded.length) bufferVersion++;
+  }
+
   return {
     transport: transport as unknown as AudioBackend['transport'],
     async start() {
@@ -34,30 +50,70 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
       window.clearTimeout(timer);
       if (toneContext.state !== 'running') throw new AudioBlockedError();
     },
+    async prepare(parts, range) {
+      await Promise.all(kindsFor(parts).map((kind) => loadSamples(kind, notesToLoad(kind, range.low, range.high))));
+    },
     createVoice(part: Part): VoiceLike {
       const channel = new Tone.Channel({ volume: 0, pan: 0 }).toDestination();
-      const sound = voiceSound(part);
+      let timbre: Timbre = 'normal';
+      let sound = voiceSound(part, timbre);
       const filter = new Tone.Filter({ frequency: sound.cutoff, type: 'lowpass', rolloff: -12 });
+      filter.connect(channel);
+      // Fallback synthesized tone.
       const synth = new Tone.PolySynth(Tone.Synth, { oscillator: sound.oscillator, envelope: sound.envelope, volume: sound.volume });
       synth.maxPolyphony = part.kind === 'instrument' ? 16 : 8;
-      synth.chain(filter, channel);
+      synth.connect(filter);
+      // One sampler per recorded sound this part uses, made when its files arrive.
+      const samplers = new Map<SampleKind, { sampler: InstanceType<typeof Tone.Sampler>; version: number; notes: Set<number> }>();
+      function samplerFor(kind: SampleKind) {
+        const have = buffers.get(kind);
+        if (!have || have.size === 0) return undefined;
+        let entry = samplers.get(kind);
+        if (!entry) {
+          const sampler = new Tone.Sampler({ release: kind === 'piano' ? 0.8 : 0.35, volume: 0 });
+          sampler.connect(filter);
+          entry = { sampler, version: -1, notes: new Set() };
+          samplers.set(kind, entry);
+        }
+        if (entry.version !== bufferVersion) {
+          for (const [n, buffer] of have) {
+            if (!entry.notes.has(n)) {
+              entry.sampler.add(noteFileName(n) as never, buffer as never);
+              entry.notes.add(n);
+            }
+          }
+          entry.version = bufferVersion;
+        }
+        return entry.sampler;
+      }
+      function applySampleLevel(): void {
+        for (const [kind, entry] of samplers) entry.sampler.volume.value = sampleLevelDb(part, timbre, kind);
+      }
       return {
         trigger(midi, durationSec, time) {
           const frequency = Tone.Frequency(midi, 'midi').toFrequency();
-          // Leave a short gap so repeated notes are heard as separate notes.
-          synth.triggerAttackRelease(frequency, Math.max(0.03, durationSec - 0.02), time, 0.8);
+          const duration = Math.max(0.03, durationSec - 0.02); // a short gap between repeated notes
+          const kind = sampleKindFor(part, timbre);
+          const sampler = samplerFor(kind);
+          if (sampler) {
+            sampler.volume.value = sampleLevelDb(part, timbre, kind);
+            sampler.triggerAttackRelease(frequency, duration, time, 0.85);
+          } else synth.triggerAttackRelease(frequency, duration, time, 0.8);
         },
         releaseAll() {
           synth.releaseAll();
+          for (const entry of samplers.values()) entry.sampler.releaseAll();
         },
         setVolumeDb(db) {
           channel.volume.rampTo(db, 0.02);
         },
-        setTimbre(timbre) {
-          const next = voiceSound(part, timbre);
+        setTimbre(next) {
+          timbre = next;
+          sound = voiceSound(part, next);
           synth.releaseAll();
-          synth.set({ oscillator: next.oscillator, envelope: next.envelope, volume: next.volume } as never);
-          filter.frequency.rampTo(next.cutoff, 0.05);
+          synth.set({ oscillator: sound.oscillator, envelope: sound.envelope, volume: sound.volume } as never);
+          filter.frequency.rampTo(sampleCutoff(part, next, sound.cutoff), 0.05);
+          applySampleLevel();
         },
         setPan(pan) {
           channel.pan.rampTo(pan, 0.05);
@@ -142,3 +198,24 @@ export function voiceSound(part: Part, timbre: Timbre = 'normal'): {
   }
   return { oscillator: { type: 'fattriangle', count: 2, spread: 10 }, envelope: { attack: 0.06, decay: 0.15, sustain: 0.85, release: 0.25 }, cutoff: part.voiceRole === 'B' ? 1200 : 1800, volume: -10 };
 }
+
+/** Extra level of the recorded sound, so the chosen voice stands out. */
+export function sampleLevelDb(part: Part, timbre: Timbre, kind: SampleKind): number {
+  if (part.kind === 'instrument') return kind === 'piano' ? -6 : -8;
+  if (timbre === 'lead') return 0;
+  if (timbre === 'background') return -4;
+  return -2;
+}
+
+/**
+ * Filter over a part's sound: open for the recorded samples except the
+ * background voices, which are softened; the synthesized fallback keeps its
+ * own value when no samples are in use.
+ */
+export function sampleCutoff(part: Part, timbre: Timbre, synthCutoff: number): number {
+  if (part.kind !== 'instrument' && timbre === 'background') return 2400;
+  return Math.max(synthCutoff, 12000);
+}
+
+/** For tests: the sets of recorded sounds. */
+export const SAMPLE_KINDS = Object.keys(SAMPLE_SETS);
