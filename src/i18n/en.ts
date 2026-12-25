@@ -147,6 +147,7 @@ export const en = {
   'split.fits': '{used} thousand of {max} thousand characters: it can be sent.',
   'split.tooLong': '{used} thousand of {max} thousand characters: over the limit. Untick a part.',
   'library.saveCurrent': 'Save the open song on this device',
+  'error.link-cut': 'This score link arrived cut short: the messaging app did not deliver all of it. Ask the conductor for a link with fewer parts.',
 } as const;
 
 export type MessageKey = keyof typeof en;
