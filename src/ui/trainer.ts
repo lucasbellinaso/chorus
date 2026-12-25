@@ -130,7 +130,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const voiceButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'voice-label' });
   const onlyMineButton = el('button', { type: 'button', class: 'chip toggle only-mine', 'aria-pressed': 'false' });
   const pdfButton = el('button', { type: 'button', class: 'chip pdf-button' });
-  voiceSection.append(voiceLabel, voiceButtons, onlyMineButton, pdfButton);
+  // Voice chips scroll sideways; the PDF button stays in view at the end.
+  const voiceScroll = el('div', { class: 'voice-scroll' });
+  voiceScroll.append(voiceButtons, onlyMineButton);
+  voiceSection.append(voiceLabel, voiceScroll, pdfButton);
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });

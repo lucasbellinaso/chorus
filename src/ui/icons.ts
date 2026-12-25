@@ -15,7 +15,7 @@ const PATHS: Record<IconName, string> = {
   share: '<circle cx="6" cy="12" r="2.8"/><circle cx="18" cy="5.5" r="2.8"/><circle cx="18" cy="18.5" r="2.8"/><path d="m7.6 11 9-4.6.9 1.7-9 4.6zM8.5 12.4l9 4.6-.9 1.7-9-4.6z"/>',
   download: '<path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4 3.3 3.3zM4 18h16v2H4z"/>',
   solo: '<path d="M3 7h18v1.5H3zM3 10.5h18V12H3zM3 14h18v1.5H3zM9 3h2v11.2a3 3 0 1 1-2-2.8z"/>',
-  pdf: '<path d="M6 2h8l5 5v6h-2V8h-4V4H8v16h4v2H6zM14 14h2.5a2 2 0 0 1 0 4H15.5v3H14zm1.5 1.4v1.2h1a.6.6 0 0 0 0-1.2zM20 14h3v1.4h-1.6v1h1.4v1.4h-1.4V21H20z"/>',
+  pdf: '<path d="M6 2h8l5 5v15H6zM8 4v16h9V8h-4V4zM11.5 10h2v4.2l1.6-1.6 1.4 1.4-4 4-4-4 1.4-1.4 1.6 1.6z"/>',
   loop: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"/>',
 };
 
