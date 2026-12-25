@@ -133,6 +133,8 @@ body.has-transport-bar { padding-bottom: 120px; }
 .share-panel p { margin: 4px 0; }
 .share-field { width: 100%; min-height: 44px; font-size: 0.85rem; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.check.hear-others { min-height: 48px; margin-top: 16px; font-size: 1rem; }
+.check.hear-others + .hint { margin-top: 0; }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); }
 .check input:disabled + span { color: var(--muted); }
 /* Score view switch above the score. */
