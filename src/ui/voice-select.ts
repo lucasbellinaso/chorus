@@ -1,66 +1,139 @@
-// Which voices are chosen. An empty list means all voices ("Todas"), and
-// then every voice button shows as selected. Pure, so it is tested alone.
+// Which voices are chosen. Each voice button turns its voice on or off;
+// with none on, every voice is heard and drawn alike. Pure, so it is tested
+// alone.
 import { DEFAULT_MIX } from '../audio/mixer';
 
-/**
- * Tapping a voice. From "all", it picks just that voice (a singer choosing
- * their part). Otherwise it adds or removes the voice; choosing every voice,
- * or none, goes back to "all".
- */
+/** Tapping a voice turns it on or off, keeping score order. */
 export function toggleVoice(selected: readonly string[], partId: string, allIds: readonly string[]): string[] {
-  if (selected.length === 0) return [partId];
   const next = selected.includes(partId) ? selected.filter((id) => id !== partId) : [...selected, partId];
-  if (next.length === 0 || allIds.every((id) => next.includes(id))) return [];
-  return allIds.filter((id) => next.includes(id)); // keep score order
+  return allIds.filter((id) => next.includes(id));
 }
 
-/** Whether a voice button shows as selected. */
-export function isVoiceOn(selected: readonly string[], partId: string): boolean {
-  return selected.length === 0 || selected.includes(partId);
+/**
+ * Shorter form of a part name for a narrow button: each word longer than
+ * six letters keeps its first four (five when it has eight or more) and a
+ * full stop, so "Soprano I" becomes "Sopr. I" and "Contralto" "Contr.".
+ * Never a single letter. The full name stays as the button's spoken label.
+ */
+export function shortPartName(name: string): string {
+  return name
+    .split(/(\s+)/)
+    .map((word) => (/^\p{L}{7,}$/u.test(word) ? `${word.slice(0, word.length >= 8 ? 5 : 4)}.` : word))
+    .join('');
 }
+
+export type VoiceKind = 'soprano' | 'mezzo' | 'alto' | 'tenor' | 'baritone' | 'bass';
+
+const VOICE_WORDS: Array<[VoiceKind, RegExp]> = [
+  ['mezzo', /^(mezzo[- ]?soprano|mezzo)\b/],
+  ['soprano', /^(soprano|soprani|sopran)\b/],
+  ['alto', /^(contralto|alto|altos|contralti)\b/],
+  ['tenor', /^(tenor|tenores|tenors|tenore|tenori)\b/],
+  ['baritone', /^(baritone|baritono|baritonos|bariton|baritones)\b/],
+  ['bass', /^(bass|basses|baixo|baixos|bajo|bajos|basso|bassi)\b/],
+];
+
+/**
+ * Part name shown on a voice button, in the app's language when the score
+ * uses a common voice name ("Alto" reads "Contralto" in Portuguese, "Bass"
+ * reads "Baixo"), keeping any numbering after it ("Soprano II"). Other
+ * names are shown as written in the score.
+ */
+export function displayPartName(name: string, voiceName: (kind: VoiceKind) => string): string {
+  const trimmed = name.trim();
+  const plain = trimmed.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  for (const [kind, pattern] of VOICE_WORDS) {
+    const match = pattern.exec(plain);
+    if (match) return `${voiceName(kind)}${trimmed.slice(match[0].length)}`;
+  }
+  return trimmed;
+}
+
+/** Columns of the voice row: one row up to four voices, else two balanced rows. */
+export function voiceColumns(count: number): number {
+  return count <= 4 ? Math.max(count, 1) : Math.ceil(count / 2);
+}
+
+/** Whether a voice button shows as on. */
+export function isVoiceOn(selected: readonly string[], partId: string): boolean {
+  return selected.includes(partId);
+}
+
+/**
+ * What the chosen voices do. highlight: they are heard in front with the
+ * lead sound and the others stay, softer and dimmed. only: just they are
+ * drawn and sung (instruments still play, undrawn). none: all alike.
+ */
+export type VoiceMode = 'none' | 'highlight' | 'only';
 
 export interface VoiceChoice {
   /** Singing parts, in score order. */
   voiceIds: readonly string[];
   /** Instrumental parts, in score order. */
   instrumentIds: readonly string[];
-  /** Chosen voices; empty means all. */
+  /** Chosen voices ("my voice"); empty means none chosen. */
   selected: readonly string[];
-  /** "Só a minha voz": only the chosen voices are drawn and sung. */
-  onlyMine: boolean;
+  mode: VoiceMode;
   /** The "Instrumentos" button. */
   instrumentsOn: boolean;
 }
 
-/** Volume of a chosen voice and of the others while a voice is chosen. */
+/** Volume of a chosen voice and of the others while one is highlighted. */
 export const SELECTED_GAIN = 1;
 export const OTHER_GAIN = 0.3;
 
+/** The mode in force: none while no voice is chosen. */
+export function activeMode(choice: Pick<VoiceChoice, 'selected' | 'mode'>): VoiceMode {
+  return choice.selected.length ? choice.mode : 'none';
+}
+
 /**
- * Sound of each singing part. Choosing voices brings them forward (the
- * others stay, softer); with "Só a minha voz" the other voices are silent.
- * Instruments follow only their own button, so they keep playing.
+ * Mode after a tap on a voice: choosing the first voice turns on
+ * "highlight", so one tap already brings that voice forward; with no voice
+ * left chosen, both modes are off.
  */
+export function modeAfterVoiceTap(before: readonly string[], after: readonly string[], mode: VoiceMode): VoiceMode {
+  if (after.length === 0) return 'none';
+  return before.length === 0 ? 'highlight' : mode;
+}
+
+/** Tap on a mode button: turns it on, or off when it was on. */
+export function toggleMode(mode: VoiceMode, tapped: Exclude<VoiceMode, 'none'>): VoiceMode {
+  return mode === tapped ? 'none' : tapped;
+}
+
+/** Sound of each singing part; instruments follow only their own button. */
 export function voiceMix(choice: VoiceChoice): Record<string, { gain: number; mute: boolean }> {
+  const mode = activeMode(choice);
   const out: Record<string, { gain: number; mute: boolean }> = {};
-  const any = choice.selected.length > 0;
   for (const id of choice.voiceIds) {
     const chosen = choice.selected.includes(id);
-    out[id] = { gain: !any ? DEFAULT_MIX.gain : chosen ? SELECTED_GAIN : OTHER_GAIN, mute: any && choice.onlyMine && !chosen };
+    if (mode === 'none') out[id] = { gain: DEFAULT_MIX.gain, mute: false };
+    else out[id] = { gain: chosen ? SELECTED_GAIN : OTHER_GAIN, mute: mode === 'only' && !chosen };
   }
   return out;
 }
 
+/** Voices that get the lead (piano) sound. */
+export function leadVoices(choice: VoiceChoice): string[] {
+  return activeMode(choice) === 'none' ? [] : [...choice.selected];
+}
+
+/** Parts left undimmed in the score, or null for no dimming. */
+export function emphasizedPartIds(choice: VoiceChoice): string[] | null {
+  return activeMode(choice) === 'highlight' ? [...choice.selected, ...choice.instrumentIds] : null;
+}
+
 /**
- * Parts drawn in the score, or null for every part. Choosing voices keeps
- * every staff (the others are only dimmed). "Só a minha voz" draws just the
- * chosen voices, without the instruments, which are still heard. The PDF
- * holds the chosen voices plus the instruments when they are on.
+ * Parts drawn in the score, or null for every part. "only" draws just the
+ * chosen voices (the instruments are heard, not drawn). The PDF holds the
+ * chosen voices (all when none is chosen) plus the instruments that are on.
  */
 export function shownPartIds(choice: VoiceChoice, forPdf = false): string[] | null {
   const any = choice.selected.length > 0;
-  const voices = any && (forPdf || choice.onlyMine) ? choice.selected : choice.voiceIds;
-  const instruments = choice.instrumentsOn && (forPdf || !(any && choice.onlyMine)) ? choice.instrumentIds : [];
+  const only = activeMode(choice) === 'only';
+  const voices = any && (forPdf || only) ? choice.selected : choice.voiceIds;
+  const instruments = choice.instrumentsOn && (forPdf || !only) ? choice.instrumentIds : [];
   const ids = [...choice.voiceIds.filter((id) => voices.includes(id)), ...instruments];
   return ids.length === choice.voiceIds.length + choice.instrumentIds.length ? null : ids;
 }

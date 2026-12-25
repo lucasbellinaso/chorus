@@ -17,10 +17,10 @@ import {
   stepMeasure,
   type PlaybackTimeline,
 } from '../timeline/timeline';
-import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment } from '../share/link';
+import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { OTHER_GAIN, SELECTED_GAIN, isVoiceOn, shownPartIds, toggleVoice, voiceMix, type VoiceChoice } from './voice-select';
+import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -36,7 +36,8 @@ interface State {
   /** Instrumental parts (piano, organ…) heard and shown. */
   instrumentsOn: boolean;
   metronome: MetronomeSettings;
-  onlyMine: boolean; // individual-part view: draw only the chosen voice
+  /** What the chosen voices do: highlight them, or show and play only them. */
+  mode: VoiceMode;
   layout: NotationLayout;
   tempo: number; // percent
   loop: { from: number; to: number; on: boolean }; // measure indices
@@ -92,7 +93,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     voices: [],
     instrumentsOn: true,
     metronome: { ...DEFAULT_METRONOME },
-    onlyMine: false,
+    mode: 'none',
     layout: 'flow',
     tempo: initial.tempo ?? 100,
     loop: { from: 0, to: 0, on: false },
@@ -146,13 +147,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const voiceSection = el('section', { class: 'voice-picker' });
   const voiceLabel = el('span', { id: 'voice-label', class: 'visually-hidden' });
   const voiceButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'voice-label' });
-  const onlyMineButton = el('button', { type: 'button', class: 'chip toggle only-mine', 'aria-pressed': 'false' });
-  const pdfButton = el('button', { type: 'button', class: 'chip pdf-button' });
-  const instrumentsButton = el('button', { type: 'button', class: 'chip toggle instruments-button', 'aria-pressed': 'true', hidden: '' });
-  const voiceTools = el('div', { class: 'voice-tools' });
-  voiceTools.append(onlyMineButton, pdfButton);
-  voiceButtons.append(instrumentsButton);
-  voiceSection.append(voiceLabel, voiceButtons, voiceTools);
+  const onlyMineButton = el('button', { type: 'button', class: 'chip toggle control-button only-mine', 'aria-pressed': 'false' });
+  const highlightButton = el('button', { type: 'button', class: 'chip toggle control-button highlight-mine', 'aria-pressed': 'false' });
+  const pdfButton = el('button', { type: 'button', class: 'chip control-button pdf-button' });
+  const instrumentsButton = el('button', { type: 'button', class: 'chip toggle control-button instruments-button', 'aria-pressed': 'true', hidden: '' });
+  // Two rows: the singer's voice on top, the controls below (each an icon
+  // and a word).
+  const controlRow = el('div', { class: 'control-row', role: 'group' });
+  controlRow.append(highlightButton, onlyMineButton, instrumentsButton, pdfButton);
+  voiceSection.append(voiceLabel, voiceButtons, controlRow);
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });
@@ -252,8 +255,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       }, 150);
     }
   }
+  let lastVoiceWidth = 0;
   const onLayoutChange = () => {
     setBarHeight();
+    if (Math.abs(voiceSection.clientWidth - lastVoiceWidth) > 4) {
+      lastVoiceWidth = voiceSection.clientWidth;
+      fitVoiceNames();
+    }
     fitSheet();
   };
   if (typeof ResizeObserver !== 'undefined') {
@@ -277,13 +285,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const voiceParts = () => (state.score?.parts ?? []).filter((p) => p.kind !== 'instrument');
   const instrumentIds = () => (state.score?.parts ?? []).filter((p) => p.kind === 'instrument').map((p) => p.id);
 
-  /** Parts not dimmed: the chosen voices plus the instruments; null for all. */
+  /** Parts not dimmed (see emphasizedPartIds); null for none dimmed. */
   function emphasized(): string[] | null {
-    return state.voices.length ? [...state.voices, ...instrumentIds()] : null;
+    return emphasizedPartIds(voiceChoice());
   }
 
   function voiceChoice(): VoiceChoice {
-    return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, onlyMine: state.onlyMine, instrumentsOn: state.instrumentsOn };
+    return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, mode: state.mode, instrumentsOn: state.instrumentsOn };
   }
 
   /** Parts drawn (forPdf: put in the PDF); null when that is every part. */
@@ -304,18 +312,29 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     renderVoices();
   }
 
-  /** Tap on a voice button, or on "Todas" (null). */
-  function selectVoice(partId: string | null): void {
-    const all = voiceParts().map((p) => p.id);
-    state.voices = partId === null ? [] : toggleVoice(state.voices, partId, all);
-    if (state.voices.length === 0) state.onlyMine = false;
+  /** Tap on a voice button: turns that voice on or off as "my voice". */
+  function selectVoice(partId: string): void {
+    const before = state.voices;
+    state.voices = toggleVoice(before, partId, voiceParts().map((p) => p.id));
+    state.mode = modeAfterVoiceTap(before, state.voices, state.mode);
+    applyVoiceChoice();
+    saveSettings();
+  }
+
+  /** Tap on "Destacar minha voz" or "Só a minha voz". */
+  function selectMode(tapped: Exclude<VoiceMode, 'none'>): void {
+    state.mode = toggleMode(state.mode, tapped);
+    applyVoiceChoice();
+  }
+
+  /** Applies the voices and mode to the sound and the score. */
+  function applyVoiceChoice(): void {
     applyVoiceMix();
-    state.player?.setLeadVoices(state.voices);
+    state.player?.setLeadVoices(leadVoices(voiceChoice()));
     state.view?.emphasizePart(emphasized());
     applyPartView();
     renderMixer();
     renderVoices();
-    saveSettings();
   }
 
   function applyPartView(): void {
@@ -374,29 +393,50 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const parts = voiceParts();
     voiceSection.hidden = (state.score?.parts.length ?? 0) === 0;
     instrumentsButton.hidden = instrumentIds().length === 0;
-    instrumentsButton.textContent = t('voice.instruments');
+    instrumentsButton.innerHTML = iconSvg('piano');
+    instrumentsButton.append(el('span', {}, t('voice.instruments')));
     instrumentsButton.setAttribute('aria-pressed', String(state.instrumentsOn));
     instrumentsButton.title = t('voice.instrumentsLabel');
-    const choices: Array<{ id: string | null; label: string }> = [{ id: null, label: t('voice.all') }, ...parts.map((p) => ({ id: p.id, label: p.name }))];
+    instrumentsButton.setAttribute('aria-label', t('voice.instrumentsLabel'));
+    const choices = parts.map((p) => ({ id: p.id, label: displayPartName(p.name, (kind) => t(`voiceName.${kind}`)) }));
+    voiceButtons.style.setProperty('--voice-columns', String(voiceColumns(choices.length)));
     voiceButtons.replaceChildren(
       ...choices.map((choice) => {
-        const pressed = choice.id === null ? state.voices.length === 0 : isVoiceOn(state.voices, choice.id);
-        const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(pressed) }, choice.label);
+        const pressed = isVoiceOn(state.voices, choice.id);
+        const button = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(pressed), 'aria-label': choice.label }, choice.label);
+        button.dataset.name = choice.label;
         button.addEventListener('click', () => selectVoice(choice.id));
         return button;
       }),
-      instrumentsButton,
     );
-    setIcon(onlyMineButton, 'solo', t('voice.onlyMine'));
-    onlyMineButton.append(el('span', { class: 'tool-label' }, state.voices.length > 1 ? t('voice.onlyMineToolPlural') : t('voice.onlyMineTool')));
-    delete onlyMineButton.dataset.icon; // text appended after the icon: rebuild next time
-    onlyMineButton.setAttribute('aria-pressed', String(state.onlyMine));
-    onlyMineButton.disabled = state.voices.length === 0;
+    fitVoiceNames();
+    // Short word on the button; the full meaning is its spoken label.
+    for (const [button, icon, mode, label, title] of [
+      [highlightButton, 'star', 'highlight', 'voice.highlight', 'voice.highlightLabel'],
+      [onlyMineButton, 'solo', 'only', 'voice.onlyMineShort', 'voice.onlyMine'],
+    ] as const) {
+      button.innerHTML = iconSvg(icon);
+      button.append(el('span', {}, t(label)));
+      button.title = t(title);
+      button.setAttribute('aria-label', t(title));
+      button.setAttribute('aria-pressed', String(state.mode === mode && state.voices.length > 0));
+      button.disabled = state.voices.length === 0;
+    }
+    controlRow.setAttribute('aria-label', t('voice.modeLabel'));
     pdfButton.innerHTML = iconSvg('pdf');
-    pdfButton.append(el('span', { class: 'tool-label' }, t('pdf.button')));
+    pdfButton.append(el('span', {}, t('pdf.button')));
     pdfButton.setAttribute('aria-label', t('pdf.label'));
     pdfButton.title = t('pdf.label');
     pdfButton.disabled = !state.xml || makingPdf;
+  }
+
+  /** Long voice names that do not fit their button get the short form. */
+  function fitVoiceNames(): void {
+    for (const button of voiceButtons.querySelectorAll<HTMLButtonElement>('button[data-name]')) {
+      const name = button.dataset.name ?? '';
+      button.textContent = name;
+      if (button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = shortPartName(name);
+    }
   }
 
   function renderLayout(): void {
@@ -706,7 +746,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const player = new Player(await createBackend(context));
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
-    player.setLeadVoices(state.voices);
+    player.setLeadVoices(leadVoices(voiceChoice()));
     player.setMetronome(state.metronome);
     player.setTempo(state.tempo / 100);
     player.onEnd(() => {
@@ -803,13 +843,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   instrumentsButton.addEventListener('click', () => setInstruments(!state.instrumentsOn));
 
-  onlyMineButton.addEventListener('click', () => {
-    state.onlyMine = !state.onlyMine;
-    applyVoiceMix();
-    renderMixer();
-    applyPartView();
-    renderVoices();
-  });
+  highlightButton.addEventListener('click', () => selectMode('highlight'));
+  onlyMineButton.addEventListener('click', () => selectMode('only'));
 
   // ⋮ menu: opens below its button; closes on choice, outside tap or Escape.
   function openMenu(): void {
@@ -932,15 +967,17 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     sharePanel.hidden = false;
     shareField.hidden = true;
     const base = `${location.origin}${location.pathname}`;
-    const link = buildScoreLink(base, await encodeScore(state.xml));
+    const link = buildScoreLink(base, await encodeScore(state.xml), state.score?.title);
     if (link.length > MAX_LINK_LENGTH) {
       shareMessage.textContent = t('share.tooLong', { length: link.length, max: MAX_LINK_LENGTH });
       return;
     }
+    const message = buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'));
     const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
     if (nav.share) {
       try {
-        await nav.share({ title: state.score?.title ?? 'Chorus', text: t('share.text', { title: state.score?.title ?? '' }), url: link });
+        // The link goes inside the text so apps keep the piece's name above it.
+        await nav.share({ title: state.score?.title || 'Chorus', text: message });
         shareMessage.textContent = t('share.shared');
         return;
       } catch (error) {
@@ -951,7 +988,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       }
     }
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(message);
       shareMessage.textContent = t('share.copied');
     } catch {
       shareMessage.textContent = t('share.manual');
@@ -981,14 +1018,14 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       sharePanel.hidden = true;
       state.mix = {};
       state.voices = [];
-      state.onlyMine = false;
+      state.mode = 'none';
       state.instrumentsOn = true;
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
       abStart = null;
       applyPending(score);
       state.player?.load(state.timeline, score.parts);
       for (const part of score.parts) state.player?.setMix(part.id, state.mix[part.id] ?? { ...DEFAULT_MIX });
-      state.player?.setLeadVoices(state.voices);
+      state.player?.setLeadVoices(leadVoices(voiceChoice()));
       applyLoop();
       status.textContent = '';
       renderStatic();
@@ -1011,7 +1048,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const known = (settings.voices ?? []).filter((id) => singing.some((p) => p.id === id));
     if (known.length > 0 && known.length < singing.length) {
       state.voices = singing.map((p) => p.id).filter((id) => known.includes(id));
-      for (const part of singing) state.mix[part.id] = { ...DEFAULT_MIX, gain: state.voices.includes(part.id) ? SELECTED_GAIN : OTHER_GAIN };
+      state.mode = 'highlight';
+      Object.assign(state.mix, Object.fromEntries(Object.entries(voiceMix({ voiceIds: singing.map((p) => p.id), instrumentIds: [], selected: state.voices, mode: state.mode, instrumentsOn: true })).map(([id, m]) => [id, { ...DEFAULT_MIX, ...m }])));
     }
     if (settings.loop) {
       const from = score.measures.findIndex((m) => m.number === settings.loop!.from);
