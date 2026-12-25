@@ -4,7 +4,7 @@
 // OSMD is imported on demand so the page shell loads first.
 import type { Score } from '../model/score';
 import type { PlaybackTimeline } from '../timeline/timeline';
-import { FlowFollower, buildFlowTrack, flowSpeed, flowX, type FlowTrack, type MeasureSpan } from './flow';
+import { FlowFollower, buildFlowTrack, type FollowerSettings, flowSpeed, flowX, type FlowTrack, type MeasureSpan } from './flow';
 import { buildRenderMap, type GlyphInfo, type RenderMap } from './render-map';
 import { revealOffsets, unionBox, visibleArea } from './reveal';
 
@@ -93,6 +93,15 @@ export class NotationView {
   readonly trackingError = { px: 0, ms: 0 };
 
   constructor(private readonly container: HTMLElement) {}
+
+  /** Tunes the closed-loop follower of the moving line. */
+  setFollowerSettings(settings: FollowerSettings): void {
+    this.follower.settings = { ...settings };
+  }
+
+  get followerSettings(): FollowerSettings {
+    return { ...this.follower.settings };
+  }
 
   get currentLayout(): NotationLayout {
     return this.layout;

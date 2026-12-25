@@ -177,6 +177,28 @@ export interface FollowerSettings {
 }
 
 /**
+ * Default loop: ω = 5 rad/s (time constant 0.2 s; the maintainer asked for a
+ * slower, calmer controller than the first 14 rad/s), ζ = 1, acceleration up
+ * to 1500 px/s². Adjustable from the address: ?wn=…&zeta=…&amax=….
+ */
+export const DEFAULT_FOLLOWER: FollowerSettings = { omega: 5, zeta: 1, maxAccel: 1500, snapPx: 120 };
+
+/** Reads follower settings from the address (wn, zeta, amax), within safe ranges. */
+export function followerFromQuery(search: string): FollowerSettings {
+  const params = new URLSearchParams(search);
+  const read = (key: string, min: number, max: number, fallback: number) => {
+    const value = Number(params.get(key));
+    return params.has(key) && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  };
+  return {
+    omega: read('wn', 1, 40, DEFAULT_FOLLOWER.omega),
+    zeta: read('zeta', 1, 3, DEFAULT_FOLLOWER.zeta), // never below 1: no overshoot
+    maxAccel: read('amax', 200, 20000, DEFAULT_FOLLOWER.maxAccel),
+    snapPx: DEFAULT_FOLLOWER.snapPx,
+  };
+}
+
+/**
  * Closed-loop follower for the moving score. The drawing's position is a
  * double integrator (x'' = a). Each frame, the reference (where the score
  * should be for the heard audio time) and its speed from the track give the
@@ -198,7 +220,7 @@ export class FlowFollower {
   v = 0;
   private started = false;
 
-  constructor(readonly settings: FollowerSettings = { omega: 14, zeta: 1, maxAccel: 4000, snapPx: 80 }) {}
+  constructor(public settings: FollowerSettings = { ...DEFAULT_FOLLOWER }) {}
 
   /** Puts the follower exactly on the reference (after a jump or a pause). */
   reset(x: number, v = 0): void {
