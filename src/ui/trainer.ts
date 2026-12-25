@@ -20,6 +20,7 @@ import {
 } from '../timeline/timeline';
 import { deviceLibrary, type SavedSong } from '../library/library';
 import { clearPreferences, loadPreferences, matchVoice, savePreferences } from './preferences';
+import { buildShareFile, isShareFile, scoreFromShareFile, shareFileName } from '../share/share-file';
 import { MAX_MESSAGE_LENGTH, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
@@ -129,7 +130,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const title = el('h1', { class: 'score-title' });
   const menuButton = el('button', { type: 'button', class: 'icon-button menu-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'chorus-menu' });
   const menu = el('div', { class: 'menu', role: 'menu', id: 'chorus-menu', hidden: '' });
-  const fileInput = el('input', { type: 'file', accept: '.musicxml,.xml,.mxl,.mscz,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml', class: 'visually-hidden', id: 'file-input', tabindex: '-1' });
+  const fileInput = el('input', { type: 'file', accept: '.musicxml,.xml,.mxl,.mscz,.html,.htm,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml', class: 'visually-hidden', id: 'file-input', tabindex: '-1' });
   // Top of the menu: the score's full title, composer and where it came from.
   const menuScore = el('div', { class: 'menu-score' });
   const menuScoreTitle = el('p', { class: 'menu-score-title' });
@@ -150,6 +151,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const openHint = el('span', { class: 'hint menu-hint in-header' });
   const shareButton = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
   const downloadItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
+  // A page to send as a document, for scores too long for a link.
+  const shareFileItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   // Transposition for the conductor: half a tone down or up at a time, with
   // the resulting key; the shared link, PDF and MusicXML carry it.
   const transposeLabel = el('p', { class: 'menu-heading', id: 'transpose-label' });
@@ -163,7 +166,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const layoutButtons = el('div', { role: 'group', 'aria-labelledby': 'layout-label', class: 'menu-group' });
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
-  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
+  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, menuExtras);
   // On a computer the header has room: Minhas músicas and the conductor's
   // tools sit in it as buttons, and the ⋮ menu keeps the rest (styles.css
   // shows them only on a wide screen with a mouse).
@@ -322,7 +325,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const splitList = el('div', { class: 'split-list' });
   const splitSize = el('p', { class: 'split-size', 'aria-live': 'polite' });
   const splitSend = el('button', { type: 'button', class: 'button primary split-send' });
-  splitSheet.append(splitHead, splitText, splitList, splitSize, splitSend);
+  const splitFile = el('button', { type: 'button', class: 'button split-file' });
+  splitSheet.append(splitHead, splitText, splitList, splitSize, splitSend, splitFile);
   root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, savePrompt, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
@@ -876,6 +880,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     menuItem(shareButton, 'share', t('share.button'));
     shareButton.disabled = !state.xml;
     menuItem(downloadItem, 'download', t('menu.download'));
+    menuItem(shareFileItem, 'download', t('shareFile.menu'));
+    shareFileItem.disabled = !state.xml;
     menuItem(pdfItem, 'pdf', t('pdf.label'));
     renderDeskTools();
     menuSongs.setAttribute('aria-label', t('library.title'));
@@ -1179,15 +1185,41 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     closeMenu();
     pdfButton.click();
   });
-  downloadItem.addEventListener('click', () => {
-    closeMenu();
-    if (!state.xml) return;
-    const url = URL.createObjectURL(new Blob([state.xml], { type: 'application/vnd.recordare.musicxml+xml' }));
-    const link = el('a', { href: url, download: `${(state.score?.title || 'chorus').replace(/[\\/:*?"<>|]+/g, '_')}.musicxml` });
+  /** Saves a file through the browser's download. */
+  function saveFile(blob: Blob, name: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = el('a', { href: url, download: name });
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  downloadItem.addEventListener('click', () => {
+    closeMenu();
+    if (!state.xml) return;
+    saveFile(new Blob([state.xml], { type: 'application/vnd.recordare.musicxml+xml' }), `${(state.score?.title || 'chorus').replace(/[\\/:*?"<>|]+/g, '_')}.musicxml`);
+  });
+
+  /** The share page for the whole score (or some parts), saved as a file. */
+  async function saveShareFile(partIds?: string[]): Promise<void> {
+    if (!state.xml || !state.score) return;
+    const parts = partIds ?? state.score.parts.map((p) => p.id);
+    const label = partIds ? joinNames(partIds.map(partLabel)) : '';
+    const link = await linkFor(partIds, label);
+    const html = buildShareFile({
+      link,
+      title: [state.score.title, label].filter(Boolean).join(' — '),
+      composer: state.score.composer ?? '',
+      parts: parts.map(partLabel),
+      lang: document.documentElement.lang || 'pt',
+      text: { open: t('shareFile.open'), intro: t('shareFile.intro'), hint: t('shareFile.hint') },
+    });
+    saveFile(new Blob([html], { type: 'text/html' }), shareFileName(state.score.title));
+    status.textContent = t('shareFile.saved');
+  }
+  shareFileItem.addEventListener('click', () => {
+    closeMenu();
+    void saveShareFile();
   });
 
   // Rehearsal settings sheet.
@@ -1255,6 +1287,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     fileInput.value = '';
     if (!file) return;
     const bytes = new Uint8Array(await file.arrayBuffer());
+    // A Chorus share page: open the score its link carries.
+    if (isShareFile(bytes, file.name)) {
+      const payload = scoreFromShareFile(new TextDecoder().decode(bytes));
+      if (payload) await loadFragment(`#${payload}`);
+      else status.textContent = `${t('error.title')} ${t('shareFile.notChorus')}`;
+      return;
+    }
     let isMscz = false;
     try {
       isMscz = detectFormat(bytes, file.name) === 'mscz';
@@ -1309,6 +1348,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     splitText.textContent = t('split.text');
     setIcon(splitClose, 'close', t('settings.close'));
     splitSend.textContent = t('split.send');
+    splitFile.textContent = t('shareFile.split');
     // Start from the chosen voices, or every voice; instruments unticked.
     const voices = parts.filter((p) => p.kind !== 'instrument').map((p) => p.id);
     const start = new Set(state.voices.length ? state.voices : voices);
@@ -1358,6 +1398,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!splitLink) return;
     void deliver(splitLink, splitLabel);
   });
+  splitFile.addEventListener('click', () => void saveShareFile());
   splitClose.addEventListener('click', () => {
     splitSheet.hidden = true;
   });

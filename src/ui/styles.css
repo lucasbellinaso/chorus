@@ -461,3 +461,4 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .split-send:disabled { opacity: 0.45; }
 .library-save-current { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; border-color: var(--go); border-width: 2px; }
 .library-save-current .icon, .menu-save-current .icon { color: var(--go); flex: none; }
+.split-file { width: 100%; min-height: 52px; margin-top: 10px; justify-content: center; font-size: 1rem; white-space: normal; }
