@@ -223,6 +223,19 @@ body.has-transport-bar { padding-bottom: 120px; }
 .transport-bar .transport .icon-button { min-width: 44px; padding-left: 6px; padding-right: 6px; }
 .transport-bar .transport .play.icon-button { min-width: 64px; }
 @media (max-width: 370px) { .transport-bar .transport .icon-button { min-width: 40px; } .transport-bar .transport .play.icon-button { min-width: 52px; } }
+/* On a phone the bar's buttons share the whole width, play a little wider,
+   with big icons and tall targets (at least 56 px) for every hand. */
+@media (max-width: 700px) {
+  .transport-bar { padding-left: 6px; padding-right: 6px; }
+  .transport-bar .transport { display: grid; grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr 1fr 1fr; gap: 5px; width: 100%; max-width: none; }
+  .transport-bar .transport .icon-button, .transport-bar .transport .play.icon-button { min-width: 0; min-height: 56px; padding: 4px 0; }
+  .transport-bar .transport .icon { width: 30px; height: 30px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .transport-bar .transport { display: flex; width: auto; }
+  .transport-bar .transport .icon-button { min-height: 44px; min-width: 48px; }
+  .transport-bar .transport .icon { width: 26px; height: 26px; }
+}
 /* A-B repeat: badge on the button, tint on the repeated bars. */
 .icon-button { position: relative; }
 .ab-badge { position: absolute; top: 2px; right: 3px; font-size: 0.65rem; font-weight: 800; line-height: 1; padding: 1px 3px; border-radius: 4px; background: #f0b429; color: #17283c; }
