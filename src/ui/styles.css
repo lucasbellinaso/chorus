@@ -490,3 +490,9 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .loading-bar-fill { height: 100%; width: 0; background: var(--go); box-shadow: 0 0 6px var(--go); transition: width 0.25s ease-out; }
 .loading-bar.finished { opacity: 0; transition: opacity 0.4s ease 0.15s; }
 @media (prefers-reduced-motion: reduce) { .loading-bar-fill { transition: none; } }
+
+/* A link that arrived cut: a drawing of where to tap, in large type. */
+.link-help { text-align: center; }
+.link-help h2 { margin: 0 0 8px; font-size: 1.5rem; }
+.link-help-art svg { width: 100%; max-width: 520px; height: auto; display: block; margin: 0 auto; }
+.link-help-text { font-size: 1.3rem; line-height: 1.4; font-weight: 600; margin: 12px 0 8px; }

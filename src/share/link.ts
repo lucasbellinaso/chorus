@@ -339,11 +339,14 @@ export function shareMessage(title: string, composer: string, link: string, lead
   // A link with only some parts says which: "*Ave Verum* — Soprano e Contralto".
   const heading = [name, parts.trim()].filter(Boolean).join(' — ');
   if (heading) lines.push(heading);
-  // A long link: tell singers to open the whole message first.
-  if (readMore && link.length > READ_MORE_FROM) lines.push(readMore);
-  // The link comes early: WhatsApp on Android counts from the message's start.
-  lines.push(link);
   const after = [composer.trim(), lead.trim()].filter(Boolean).join(' · ');
   if (after) lines.push(after);
+  // The link goes last, so "the blue link at the end of the message" is
+  // always true; what comes before it is short, because WhatsApp on Android
+  // cuts a link that ends too far from the message's start. A message long
+  // enough to fold under "Ler mais" says so just before the link.
+  const before = lines.join('\n').length + 1;
+  if (readMore && before + link.length > READ_MORE_FROM) lines.push(readMore);
+  lines.push(link);
   return lines.join('\n');
 }
