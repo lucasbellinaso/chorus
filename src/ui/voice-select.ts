@@ -22,6 +22,34 @@ export function shortPartName(name: string): string {
     .join('');
 }
 
+/**
+ * A shorter name for a voice button when the row is a little too long:
+ * "Solista — soprano/contralto" reads "Solo S/C", "Solista — tenor/barítono"
+ * reads "Solo T/Br"; other long words are cut as in shortPartName.
+ */
+export function compactPartName(name: string): string {
+  const words = name
+    .replace(/\s+[—–-]\s+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      const plain = word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+      if (/^(solista|solistas|solo|soli|soloist|soloists)$/.test(plain)) return 'Solo';
+      if (word.includes('/')) return word.split('/').map(voiceLetter).join('/');
+      return shortPartName(word);
+    });
+  return words.join(' ');
+}
+
+/** "soprano" → S, "barítono" → Br, "mezzo" → Mz; other words as they are. */
+function voiceLetter(word: string): string {
+  const kind = voiceKind(word);
+  if (!kind) return word;
+  if (kind === 'baritone') return 'Br';
+  if (kind === 'mezzo') return 'Mz';
+  return word.charAt(0).toUpperCase();
+}
+
 export type VoiceKind = 'soprano' | 'mezzo' | 'alto' | 'tenor' | 'baritone' | 'bass';
 
 const VOICE_WORDS: Array<[VoiceKind, RegExp]> = [

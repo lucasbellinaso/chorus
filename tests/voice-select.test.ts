@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { voiceInitials, displayPartName, voiceColumns, shortPartName, emphasizedPartIds, isVoiceOn, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceMode } from '../src/ui/voice-select';
+import { compactPartName, voiceInitials, displayPartName, voiceColumns, shortPartName, emphasizedPartIds, isVoiceOn, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceMode } from '../src/ui/voice-select';
 
 const all = ['S', 'A', 'T', 'B'];
 
@@ -158,5 +158,14 @@ describe('instrument settings', () => {
     expect(mix.Pno).toEqual({ gain: 0.7, mute: false });
     expect(mix.Vn).toEqual({ gain: 0.3, mute: true });
     expect(voiceMix({ ...base, instrumentsOn: false, instrumentSettings: { Pno: { play: true } } }).Pno!.mute).toBe(true);
+  });
+});
+
+describe('compactPartName', () => {
+  it('shortens soloist and paired voice names', () => {
+    expect(compactPartName('Solista — soprano/contralto')).toBe('Solo S/C');
+    expect(compactPartName('Solista — tenor/barítono')).toBe('Solo T/Br');
+    expect(compactPartName('Soprano')).toBe('Sopr.');
+    expect(compactPartName('Contralto')).toBe('Contr.');
   });
 });
