@@ -23,7 +23,7 @@ export const pt: Messages = {
   'voice.label': 'Minha voz',
   'voice.all': 'Todas',
   'voice.hint': 'Sua voz toca mais alto e as outras ficam esmaecidas na partitura.',
-  'voice.onlyMine': 'Mostrar só a minha voz na partitura',
+  'voice.onlyMine': 'Mostrar e tocar só a minha voz',
   'menu.label': 'Ferramentas do regente',
   'menu.download': 'Baixar MusicXML',
   'settings.label': 'Ajustes do ensaio',
