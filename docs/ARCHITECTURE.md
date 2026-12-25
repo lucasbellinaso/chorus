@@ -13,6 +13,12 @@ TypeScript built with Vite into static files on GitHub Pages (`base: './'`), tes
 5. Notation: evaluate OpenSheetMusicDisplay and VexFlow for rendering and event-to-glyph mapping. Score Mode and Flow Mode share the timeline. Flow Mode scrolls right-to-left past a fixed cursor; highlight active notes, rests and syllables, dim past notes and emphasize the selected voice. Support chords, ties and independent rhythms.
 6. UI: responsive touch-first trainer, library and later editor. URL parameters encode score ID, voice, tempo and passage; never encode private microphone data.
 
+## Implemented in Stage 1
+
+- `src/model`: canonical score (`score.ts`) and exact fractions (`rational.ts`). Differences from the Stage 0 sketch: an event keeps every lyric verse (`lyrics[]`), and event IDs use the 0-based measure index, `<partId>-m<index>-v<voice>-e<n>`.
+- `src/import`: MusicXML (`score-partwise`) and MXL. Supported: parts and names (S/A/T/B guessed from PT, EN, ES, IT, DE and Latin names), divisions, time and key signatures, notes, rests, chords, voices and staves through `backup`/`forward`, ties, lyrics, tempo from `<sound tempo>`, `<transpose>`, forward/backward repeats with `times`, and volta brackets. Skipped with a warning: grace and cue notes, unpitched notes (read as rests), D.C./D.S./coda/fine jumps. Not supported: `score-timewise`, UTF-16 files, ZIP64 or encrypted MXL. MXL is unzipped with the browser's `DecompressionStream`, so no unzip library ships.
+- `src/timeline`: expands repeats, applies the tempo map (changes may fall inside a bar; each repeat pass restarts with the tempo in force at its first bar), merges tied notes and gives millisecond times at 100 % tempo, plus lookups for sounding notes, active events and the current measure.
+
 ## Synchronization
 Use the audio clock as the playback authority and render visual position from it. Handle pause, seek, tempo changes, loops, backgrounding and audio output latency. Browser autoplay requires user interaction. Do not assume Bluetooth latency is uniform.
 

@@ -13,5 +13,7 @@ None yet.
 | vite | 8.4.6 | MIT | Dev server and static build | 2026-12-25 |
 | vitest | 5.1.2 | MIT | Automated tests | 2026-12-25 |
 | typescript | 7.1.2 | Apache-2.0 | Type checking | 2026-12-25 |
+| jsdom | 31.3.0 | MIT | `DOMParser` for importer tests in Node | 2026-12-25 |
+| @types/node | 22.20.8 | MIT | Types for test helpers that read fixtures | 2026-12-25 |
 
 Transitive development packages are listed in `package-lock.json`.
