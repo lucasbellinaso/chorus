@@ -4,6 +4,7 @@
 // OSMD is imported on demand so the page shell loads first.
 import type { Score } from '../model/score';
 import { buildRenderMap, type GlyphInfo, type RenderMap } from './render-map';
+import { revealOffsets, unionBox, visibleArea } from './reveal';
 
 type OsmdModule = typeof import('opensheetmusicdisplay');
 type Osmd = InstanceType<OsmdModule['OpenSheetMusicDisplay']>;
@@ -136,6 +137,25 @@ export class NotationView {
     this.active = next;
   }
 
+  /**
+   * Draws only this part's staff (individual-part view), or every part for
+   * null. Re-renders the score, so call it only when the choice changes.
+   */
+  showOnlyPart(partId: string | null): void {
+    if (!this.osmd || !this.score) return;
+    const index = partId === null ? -1 : this.score.parts.findIndex((p) => p.id === partId);
+    const instruments = this.osmd.Sheet.Instruments;
+    let changed = false;
+    instruments.forEach((instrument, i) => {
+      const visible = index < 0 || i === index;
+      if (instrument.Visible !== visible) {
+        instrument.Visible = visible;
+        changed = true;
+      }
+    });
+    if (changed) this.render();
+  }
+
   /** Dims every part except partId; null shows all parts equally. */
   emphasizePart(partId: string | null): void {
     this.emphasizedPart = partId;
@@ -143,21 +163,20 @@ export class NotationView {
   }
 
   /**
-   * Scrolls the scroller (only that element, never the page) so the first
-   * highlighted glyph is visible.
+   * Scrolls the scroller (only that element, never the page) so every
+   * highlighted glyph is in the part of it the singer can see: inside the
+   * window and above the fixed bar of height bottomInset.
    */
-  revealActive(scroller: HTMLElement = this.container): void {
-    const first = this.active.values().next().value;
-    const el = first ? this.map.elements.get(first)?.[0] : undefined;
-    if (!el) return;
-    const box = el.getBoundingClientRect();
-    const view = scroller.getBoundingClientRect();
-    const margin = 40;
-    let top = scroller.scrollTop;
-    let left = scroller.scrollLeft;
-    if (box.top < view.top + margin || box.bottom > view.bottom - margin) top += box.top - view.top - view.height / 3;
-    if (box.left < view.left + margin || box.right > view.right - margin) left += box.left - view.left - view.width / 3;
-    if (top !== scroller.scrollTop || left !== scroller.scrollLeft) scroller.scrollTo({ top, left, behavior: 'smooth' });
+  revealActive(scroller: HTMLElement = this.container, bottomInset = 0): void {
+    const boxes: DOMRect[] = [];
+    for (const id of this.active) for (const el of this.map.elements.get(id) ?? []) boxes.push(el.getBoundingClientRect());
+    const active = unionBox(boxes);
+    if (!active) return;
+    const visible = visibleArea(scroller.getBoundingClientRect(), window.innerHeight, bottomInset);
+    const next = revealOffsets(active, visible, { top: scroller.scrollTop, left: scroller.scrollLeft });
+    if (Math.abs(next.top - scroller.scrollTop) > 1 || Math.abs(next.left - scroller.scrollLeft) > 1) {
+      scroller.scrollTo({ ...next, behavior: 'smooth' });
+    }
   }
 
   private applyEmphasis(): void {

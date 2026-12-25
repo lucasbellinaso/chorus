@@ -71,13 +71,16 @@ select, button {
 }
 .notation { padding: 8px; }
 .sheet { max-height: 60dvh; overflow: auto; -webkit-overflow-scrolling: touch; background: #fff; }
+/* With the page scrolled to the score, the box fills the space above the transport bar. */
+.sheet { max-height: calc(100dvh - var(--transport-height, 120px) - 64px); min-height: 240px; }
+.notation { scroll-margin-top: 4px; }
 .sheet svg { display: block; }
 /* Sounding notes: colour plus a thicker outline, so the cue does not rely on colour alone. */
 .sheet .chorus-active path,
 .sheet .chorus-active rect { fill: #0b7a46 !important; stroke: #0b7a46 !important; stroke-width: 1.5px; }
 .sheet .chorus-dimmed { opacity: 0.35; }
 @media (orientation: landscape) and (max-height: 500px) {
-  .sheet { max-height: 70dvh; }
+  .sheet { max-height: calc(100dvh - var(--transport-height, 70px) - 40px); min-height: 160px; }
 }
 .button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid #cbd5df; border-radius: 9px; background: #fff; color: var(--brand); cursor: pointer; }
 .button:focus-within, button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
@@ -129,3 +132,6 @@ body.has-transport-bar { padding-bottom: 120px; }
 .share-panel { background: #eef6fb; border: 1px solid #cfe3f0; border-radius: 9px; padding: 8px 12px; margin: 8px 0; }
 .share-panel p { margin: 4px 0; }
 .share-field { width: 100%; min-height: 44px; font-size: 0.85rem; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); }
+.check input:disabled + span { color: var(--muted); }

@@ -30,6 +30,7 @@ interface State {
   view?: NotationView;
   mix: Record<string, PartMix>;
   voice: string | null;
+  onlyMine: boolean; // individual-part view: draw only the chosen voice
   tempo: number; // percent
   loop: { from: number; to: number; on: boolean }; // measure indices
   scorePath?: string; // bundled score path, kept in the address
@@ -77,6 +78,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const state: State = {
     mix: {},
     voice: null,
+    onlyMine: false,
     tempo: initial.tempo ?? 100,
     loop: { from: 0, to: 0, on: false },
     isDemo: !initial.score,
@@ -110,7 +112,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const voiceLabel = el('strong', { id: 'voice-label' });
   const voiceButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'voice-label' });
   const voiceHint = el('p', { class: 'hint' });
-  voiceSection.append(voiceLabel, voiceButtons, voiceHint);
+  const onlyMineLabel = el('label', { class: 'check' });
+  const onlyMineBox = el('input', { type: 'checkbox' });
+  const onlyMineText = el('span');
+  onlyMineLabel.append(onlyMineBox, onlyMineText);
+  voiceSection.append(voiceLabel, voiceButtons, voiceHint, onlyMineLabel);
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });
@@ -165,6 +171,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   root.replaceChildren(header, voiceSection, notation, practice, mixer, bar);
   document.body.classList.add('has-transport-bar');
+  // The score box is sized to fit between the top of the window and this bar.
+  const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
+  setBarHeight();
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(setBarHeight).observe(bar);
 
   // ---- Mix and voice ------------------------------------------------------
   function getMix(partId: string): PartMix {
@@ -184,9 +194,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       setMix(part.id, { gain }, false);
     }
     state.view?.emphasizePart(partId);
+    applyPartView();
     renderMixer();
     renderVoices();
     saveSettings();
+  }
+
+  function applyPartView(): void {
+    state.view?.showOnlyPart(state.onlyMine ? state.voice : null);
+    lastMeasure = -1;
+    renderHighlight();
   }
 
   // ---- Tempo and loop -----------------------------------------------------
@@ -244,6 +261,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         return button;
       }),
     );
+    onlyMineText.textContent = t('voice.onlyMine');
+    onlyMineBox.checked = state.onlyMine;
+    onlyMineBox.disabled = state.voice === null;
   }
 
   function renderMixer(): void {
@@ -358,7 +378,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const measure = measureInstanceAt(timeline, ms);
     if (measure !== lastMeasure) {
       lastMeasure = measure;
-      view.revealActive(sheet);
+      view.revealActive(sheet, bar.offsetHeight);
     }
   }
 
@@ -371,6 +391,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       frame = 0;
       renderTransport();
     }
+  }
+
+  /**
+   * On a phone the score starts below the title, voice picker and buttons,
+   * mostly under the transport bar. When playback starts, scroll the page so
+   * the score fills the screen, then follow the notes inside it.
+   */
+  function bringScoreIntoView(): void {
+    const box = notation.getBoundingClientRect();
+    const visibleBottom = window.innerHeight - bar.offsetHeight;
+    if (box.top >= 0 && box.bottom <= visibleBottom) return;
+    if (typeof notation.scrollIntoView === 'function') notation.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    lastMeasure = -1; // reveal the sounding notes again once the page has moved
   }
 
   async function ensurePlayer(): Promise<Player> {
@@ -401,6 +434,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         const player = await ensurePlayer();
         await player.play();
         state.starting = false;
+        bringScoreIntoView();
         if (!frame) frame = requestAnimationFrame(tick);
       }
     } catch (error) {
@@ -434,6 +468,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   seek.addEventListener('change', () => {
     state.seeking = false;
     seekTo(Number(seek.value));
+  });
+  onlyMineBox.addEventListener('change', () => {
+    state.onlyMine = onlyMineBox.checked;
+    applyPartView();
   });
   tempoInput.addEventListener('input', () => setTempo(Number(tempoInput.value)));
   tempoReset.addEventListener('click', () => setTempo(100));
@@ -566,6 +604,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.view ??= new NotationView(sheet);
       await state.view.load(xml, score);
       state.view.emphasizePart(state.voice);
+      state.view.showOnlyPart(state.onlyMine ? state.voice : null);
       notationStatus.textContent = t('notation.tapHint');
     } catch (error) {
       console.error(error);

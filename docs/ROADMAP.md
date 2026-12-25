@@ -20,6 +20,7 @@ Planned pull requests, each on its own branch and stacked on the previous one:
 5. Rehearsal controls: play/pause, seek, tempo, passage loop, voice selection, open file, bundled score by URL.
 6. Score link: compressed MusicXML in the URL fragment, size limit and warning.
 7. `.mscz` through on-demand webmscore conversion.
+8. Follow-up after the first phone test (2026-12-25): when playback starts the page scrolls to the score, the score box fits above the transport bar and follows the notes; "Show only my voice" draws only the chosen part (the individual-part view of Stage 2, brought forward).
 
 ## 2 — Flow Mode (first public release requirement)
 Continuous horizontal notation, fixed playhead, active note/rest and lyric highlighting, selected voice emphasis, full-score and individual-part views. Verify visual/audio synchronization and mobile performance. Add offline caching and shareable rehearsal settings. Release only after core mobile rehearsal works reliably.
