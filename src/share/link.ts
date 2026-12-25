@@ -107,9 +107,41 @@ export function hasScoreInFragment(hash: string): boolean {
   return hash.replace(/^#/, '').startsWith(LINK_PREFIX);
 }
 
-/** Full link for a page address (query kept, fragment replaced). */
-export function buildScoreLink(pageUrl: string, payload: string): string {
+/**
+ * Full link for a page address (query kept, fragment replaced). With a
+ * title, a readable form of it goes in the query (?title=ave-verum-corpus)
+ * so people see which piece the link opens; the page ignores it.
+ */
+export function buildScoreLink(pageUrl: string, payload: string, title?: string): string {
   const url = new URL(pageUrl);
   url.hash = '';
+  const slug = title ? titleSlug(title) : '';
+  if (slug) url.searchParams.set('title', slug);
   return `${url.toString()}#${payload}`;
+}
+
+/** Lower-case ASCII words joined by hyphens, at most 60 characters. */
+export function titleSlug(title: string): string {
+  return title
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/, '');
+}
+
+/**
+ * Message sent with a score link. Link previews come from the page itself,
+ * which is the same for every piece (the score travels after the #, which
+ * previews do not read), so the piece's name goes in the message, in bold
+ * for WhatsApp (*text*), with the composer below when known.
+ */
+export function shareMessage(title: string, composer: string, link: string, lead: string): string {
+  const lines = [];
+  if (title.trim()) lines.push(`*${title.trim().replace(/\*/g, '')}*`);
+  if (composer.trim()) lines.push(composer.trim());
+  lines.push(`${lead} ${link}`);
+  return lines.join('\n');
 }

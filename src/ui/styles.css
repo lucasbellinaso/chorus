@@ -87,7 +87,6 @@ select, button {
 .button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid #cbd5df; border-radius: 9px; background: #fff; color: var(--brand); cursor: pointer; }
 .button:focus-within, button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
 .open-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
-.voice-picker { margin: 12px 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip[aria-pressed='true'] { background: var(--brand); color: #fff; font-weight: 700; text-decoration: underline; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -201,11 +200,6 @@ body.has-transport-bar { padding-bottom: 120px; }
 .menu-item[aria-checked='true']::after { content: '✓'; margin-left: auto; color: var(--go); }
 .menu-hint { display: block; padding: 0 10px 6px 48px; font-size: 0.8rem; }
 .menu-heading { margin: 8px 10px 2px; font-size: 0.8rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; }
-.voice-picker { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
-.voice-picker .chips { margin-top: 0; }
-.only-mine { display: inline-flex; align-items: center; gap: 6px; }
-.only-mine .icon { width: 20px; height: 20px; }
-.only-mine:disabled { opacity: 0.45; }
 .notation { margin-top: 6px; }
 .notation > .hint:empty { display: none; }
 /* Settings sheet above the transport bar. */
@@ -221,26 +215,7 @@ body.has-transport-bar { padding-bottom: 120px; }
 .settings-sheet h3 { margin: 12px 0 6px; font-size: 1rem; }
 .settings-head .icon-button { min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; }
 .menu-title { margin: 4px 10px 6px; font-weight: 700; font-size: 0.95rem; }
-/* One row of voice chips that scrolls sideways on narrow phones. */
-.voice-picker { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-.voice-picker::-webkit-scrollbar { display: none; }
-.voice-picker .chips { flex-wrap: nowrap; }
-.voice-picker .chip { flex: none; min-height: 40px; padding: 6px 12px; white-space: nowrap; }
 .settings-sheet .practice > h3:first-child { display: none; } /* the sheet title already says it */
-.pdf-button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.pdf-button .icon { width: 20px; height: 20px; }
-.pdf-button:disabled { opacity: 0.45; }
-.voice-picker { overflow: visible; }
-.voice-picker .pdf-button { min-height: 40px; padding: 6px 10px; }
-/* Selected voice: a check mark as well as the dark fill, not colour alone. */
-.voice-picker .chips > .chip[aria-pressed='true']::before, .instruments-button[aria-pressed='true']::before { content: '✓ '; }
-/* In the compact grid the check mark sits in the button's corner, so the name keeps the full width. */
-.voice-picker .chips > .chip { position: relative; }
-.voice-picker .chips > .chip[aria-pressed='true']::before, .voice-picker .instruments-button[aria-pressed='true']::before {
-  content: '✓'; position: absolute; top: 2px; left: 5px; font-size: 0.85rem; line-height: 1;
-}
-.instruments-button { flex: none; }
-.instruments-button[aria-pressed='true'] { background: var(--brand); color: #fff; font-weight: 700; }
 .metronome-row { grid-template-columns: minmax(5em, 1fr) 3fr; }
 @media (max-width: 420px) { .metronome-row { grid-template-columns: 1fr; } .metronome-row input[type='range'] { grid-column: 1; grid-row: 2; } }
 /* Seven buttons in the bar on a phone. */
@@ -278,26 +253,6 @@ body.has-transport-bar { padding-bottom: 120px; }
 .menu-extras .app-footer { padding: 0; text-align: left; font-size: 0.85rem; display: flex; flex-direction: column; gap: 4px; }
 main { padding: 6px 10px 0; }
 .score-header .status { margin: 4px 0; }
-/* Voice grid: full names in large type, three to a row; the two tools in a
-   narrow column at the right. */
-.voice-picker { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 4px 0 6px; overflow: visible; align-items: stretch; }
-.voice-picker .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; }
-.voice-picker .chip { min-height: 46px; padding: 4px 4px; font-size: 1.05rem; justify-content: center; text-align: center; white-space: normal; line-height: 1.15; overflow-wrap: break-word; hyphens: manual; }
-.voice-tools { display: grid; grid-auto-rows: 1fr; gap: 6px; width: 70px; }
-.voice-tools .chip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 46px; padding: 2px 4px; font-size: 0.78rem; line-height: 1.1; white-space: normal; }
-.voice-tools .chip .icon { width: 22px; height: 22px; }
-.voice-tools .only-mine[aria-pressed='true'] { background: var(--brand); color: #fff; }
-/* Wider screens: one row of voices, the tools side by side. */
-@media (min-width: 700px) {
-  .voice-picker { align-items: start; }
-  .voice-picker .chips { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
-  .voice-tools { grid-auto-flow: column; grid-auto-columns: 76px; grid-auto-rows: auto; width: auto; }
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  .voice-picker .chip, .voice-tools .chip { min-height: 40px; }
-  .voice-tools .chip { flex-direction: row; gap: 4px; }
-  .voice-tools { grid-auto-columns: auto; }
-}
 /* The score box fills the rest of the screen above the transport bar. */
 .notation.panel { margin: 0; padding: 4px; }
 .sheet { max-height: var(--sheet-max, 60dvh); min-height: 160px; }
@@ -307,3 +262,35 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 /* Loading and error notes about the score sit over it, so the box keeps its height. */
 .notation.panel { position: relative; }
 .notation > .hint { position: absolute; top: 6px; left: 8px; right: 8px; z-index: 3; margin: 0; padding: 4px 8px; background: rgba(255, 255, 255, 0.92); border-radius: 6px; }
+/* Voice picker, two rows. Top: the singer's voice, full names (shortened
+   only when a name does not fit), one row up to four voices, two balanced
+   rows beyond. Bottom: the controls, each an icon over a word. Type of at
+   least 16 px and targets of at least 48 px, for older singers; "on" is a
+   filled button with a check mark, not colour alone. */
+.voice-picker { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.voice-picker .chips { display: grid; grid-template-columns: repeat(var(--voice-columns, 4), minmax(0, 1fr)); gap: 6px; margin: 0; }
+.voice-picker .chips > .chip { position: relative; min-height: 48px; padding: 4px 6px; font-size: 1rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-align: center; }
+.voice-picker .chip[aria-pressed='true'], .control-row .control-button[aria-pressed='true'] { text-decoration: none; }
+.control-row { display: flex; gap: 6px; }
+.control-row .control-button {
+  position: relative; flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 48px; min-height: 52px; padding: 4px 6px; font-size: 1rem; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: normal; hyphens: none;
+}
+.control-row .control-button .icon { flex: none; width: 22px; height: 22px; }
+.control-row .control-button:disabled { opacity: 0.45; }
+.control-row .highlight-mine[aria-pressed='true'], .control-row .only-mine[aria-pressed='true'] { background: var(--go); border-color: var(--go); color: #fff; font-weight: 700; }
+.control-row .instruments-button[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+.voice-picker .chips > .chip[aria-pressed='true']::before, .control-row .control-button[aria-pressed='true']::before {
+  content: '✓'; position: absolute; top: 2px; left: 5px; font-size: 0.85rem; line-height: 1;
+}
+@media (min-width: 700px) {
+  .voice-picker { flex-direction: row; align-items: stretch; }
+  .voice-picker .chips { flex: 1; }
+  .control-row .control-button { flex: 0 0 auto; min-width: 84px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .voice-picker { flex-direction: row; align-items: stretch; }
+  .voice-picker .chips { flex: 1; }
+  .voice-picker .chips > .chip { min-height: 44px; }
+  .control-row .control-button { flex: 0 0 auto; flex-direction: row; min-height: 44px; gap: 4px; }
+}

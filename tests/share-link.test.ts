@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
-import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
+import { MAX_LINK_LENGTH, buildScoreLink, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
 
 const satb = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
 const satb32 = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
@@ -57,5 +57,20 @@ describe('score links', () => {
 
   it('replaces any existing fragment and keeps the query', () => {
     expect(buildScoreLink('https://x.example/chorus/?lang=es#old', 's1.Q')).toBe('https://x.example/chorus/?lang=es#s1.Q');
+  });
+});
+
+describe('share message', () => {
+  it('puts a readable title in the link without touching the score after #', () => {
+    expect(titleSlug('Ave Verum Corpus (K. 618)')).toBe('ave-verum-corpus-k-618');
+    expect(titleSlug('Ó Jesus, alegria dos homens')).toBe('o-jesus-alegria-dos-homens');
+    expect(buildScoreLink('https://x.example/chorus/', 's1.Q', 'Ave Verum')).toBe('https://x.example/chorus/?title=ave-verum#s1.Q');
+    expect(buildScoreLink('https://x.example/chorus/', 's1.Q', '***')).toBe('https://x.example/chorus/#s1.Q');
+  });
+
+  it('starts with the piece in WhatsApp bold, then the composer, then the link', () => {
+    expect(shareMessage('Ave Verum Corpus', 'William Byrd', 'https://l', 'Ensaio no Chorus:')).toBe('*Ave Verum Corpus*\nWilliam Byrd\nEnsaio no Chorus: https://l');
+    expect(shareMessage('Ave *Verum*', '', 'https://l', 'Rehearse on Chorus:')).toBe('*Ave Verum*\nRehearse on Chorus: https://l');
+    expect(shareMessage('', '', 'https://l', 'Lead:')).toBe('Lead: https://l');
   });
 });
