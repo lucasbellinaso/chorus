@@ -8,3 +8,4 @@ Original test material written for Chorus (not anyone's published music), dedica
 - `satb-synthetic.mxl`: the same score as compressed MusicXML, written by `make_mxl.py` with Python's `zipfile` (byte-identical on each run).
 
 Smaller cases (chords, voices, repeats, transposition) are written inline in the tests.
+- `satb-piano-violin.musicxml`: the SATB fixture plus a violin (GM program 41, no lyrics) and a piano on two staves (GM program 1) with chords, two voices on the upper staff and a bass line, written by `make_accompanied.py`.

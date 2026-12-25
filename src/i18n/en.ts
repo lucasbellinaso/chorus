@@ -28,6 +28,8 @@ export const en = {
   'menu.download': 'Download MusicXML',
   'settings.label': 'Rehearsal settings',
   'settings.close': 'Close',
+  'voice.instruments': 'Instruments',
+  'voice.instrumentsLabel': 'Play and show the instruments',
   'voice.onlyMineShort': 'Only my voice',
   'voice.onlyMinePlural': 'Only my voices',
   'pdf.button': 'PDF',

@@ -28,6 +28,8 @@ export const pt: Messages = {
   'menu.download': 'Baixar MusicXML',
   'settings.label': 'Ajustes do ensaio',
   'settings.close': 'Fechar',
+  'voice.instruments': 'Instrumentos',
+  'voice.instrumentsLabel': 'Tocar e mostrar os instrumentos',
   'voice.onlyMineShort': 'Só a minha voz',
   'voice.onlyMinePlural': 'Só as minhas vozes',
   'pdf.button': 'PDF',

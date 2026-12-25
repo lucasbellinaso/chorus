@@ -5,6 +5,7 @@
 // Grace and cue notes are skipped; D.C./D.S./coda jumps are reported, not
 // followed. Uses the browser's DOMParser (jsdom in tests).
 import { ZERO, add, compare, max, rat, type Rational } from '../model/rational';
+import { classifyParts } from '../model/parts';
 import type {
   Ending,
   ImportWarning,
@@ -398,6 +399,7 @@ export function parseMusicXml(xml: string): Score {
     ? children(identification, 'creator').find((c) => c.getAttribute('type') === 'composer')
     : undefined;
 
+  classifyParts(parts, events);
   return {
     title: text(work, 'work-title') || text(root, 'movement-title'),
     composer: text(composer),

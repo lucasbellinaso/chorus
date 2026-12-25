@@ -243,11 +243,13 @@ body.has-transport-bar { padding-bottom: 120px; }
   .voice-picker .chip, .voice-picker .pdf-button {
     min-height: 52px; font-size: 1.1rem; padding: 8px 10px; justify-content: center; white-space: normal; text-align: center;
   }
-  .voice-picker .chips > .chip:first-child { grid-column: 1 / -1; }
+  .voice-picker .chips > .chip:first-child, .voice-picker .instruments-button { grid-column: 1 / -1; }
   .voice-picker .only-mine, .voice-picker .pdf-button { font-size: 1rem; }
 }
 /* Selected voice: a check mark as well as the dark fill, not colour alone. */
-.voice-picker .chips > .chip[aria-pressed='true']::before { content: '✓ '; }
+.voice-picker .chips > .chip[aria-pressed='true']::before, .instruments-button[aria-pressed='true']::before { content: '✓ '; }
+.instruments-button { flex: none; }
+.instruments-button[aria-pressed='true'] { background: var(--brand); color: #fff; font-weight: 700; }
 .metronome-row { grid-template-columns: minmax(5em, 1fr) 3fr; }
 @media (max-width: 420px) { .metronome-row { grid-template-columns: 1fr; } .metronome-row input[type='range'] { grid-column: 1; grid-row: 2; } }
 /* Seven buttons in the bar on a phone. */
