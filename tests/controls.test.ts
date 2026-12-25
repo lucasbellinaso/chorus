@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parseMusicXml } from '../src/import';
+import { buildTimeline, eventStartMs, loopRangeForMeasures } from '../src/timeline/timeline';
+import { isSafeScorePath, parseSettings, serializeSettings } from '../src/ui/url-state';
+import { scoreXml } from './helpers';
+
+describe('rehearsal settings in the address', () => {
+  it('reads score, voice, tempo and loop, ignoring unsafe or out-of-range values', () => {
+    expect(parseSettings('?score=scores/demo-satb.musicxml&voice=PT&tempo=80&loop=2-3&lang=pt')).toEqual({
+      score: 'scores/demo-satb.musicxml',
+      voice: 'PT',
+      tempo: 80,
+      loop: { from: '2', to: '3' },
+    });
+    expect(parseSettings('?score=https://evil.example/x.xml&tempo=500&loop=a')).toEqual({});
+    expect(parseSettings('?tempo=10')).toEqual({});
+  });
+
+  it('accepts only plain relative paths inside the site', () => {
+    expect(isSafeScorePath('scores/ave-verum.musicxml')).toBe(true);
+    expect(isSafeScorePath('scores/Ave Verum (Byrd).mxl')).toBe(true);
+    for (const bad of ['', '/etc/passwd', '../secret.xml', 'scores/../x.xml', '//evil.example/x', 'http://x/y.xml', 'javascript:alert(1)', 'a?b', 'a\\b', 'scores//x']) {
+      expect(isSafeScorePath(bad), bad).toBe(false);
+    }
+  });
+
+  it('writes settings back, keeping other parameters and omitting defaults', () => {
+    expect(serializeSettings({ voice: 'PS', tempo: 100 }, '?lang=es&tempo=70')).toBe('?lang=es&voice=PS');
+    expect(serializeSettings({ score: 'scores/a.xml', tempo: 75, loop: { from: '5', to: '8' } })).toBe('?score=scores%2Fa.xml&tempo=75&loop=5-8');
+    expect(serializeSettings({})).toBe('');
+    const roundTrip = { score: 'scores/a.xml', voice: 'PB', tempo: 60, loop: { from: '1', to: '4' } };
+    expect(parseSettings(serializeSettings(roundTrip))).toEqual(roundTrip);
+  });
+});
+
+describe('passage loop and note seeking', () => {
+  const satb = buildTimeline(parseMusicXml(readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8')));
+
+  it('covers the chosen bars from the start of the first to the end of the last', () => {
+    const range = loopRangeForMeasures(satb, 1, 2)!;
+    expect(range.startMs).toBeCloseTo(3333.333, 2);
+    expect(range.endMs).toBeCloseTo(10666.667, 2);
+    expect(loopRangeForMeasures(satb, 2, 1)).toBeNull();
+    expect(loopRangeForMeasures(satb, 9, 9)).toBeNull();
+  });
+
+  it('follows repeats when choosing the end of a loop', () => {
+    const bar = (n: number, right = '') =>
+      `<measure number="${n}">${n === 1 ? '<attributes><divisions>1</divisions></attributes><sound tempo="60"/>' : ''}<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>${right ? `<barline location="right">${right}</barline>` : ''}</measure>`;
+    const tl = buildTimeline(parseMusicXml(scoreXml([{ id: 'P1', name: 'S', measures: bar(1) + bar(2, '<repeat direction="backward"/>') + bar(3) }])));
+    // Played order: 1 2 1 2 3. A loop of bars 1-2 covers the first pass only.
+    expect(loopRangeForMeasures(tl, 0, 1)).toEqual({ startMs: 0, endMs: 8000 });
+    expect(loopRangeForMeasures(tl, 1, 2)).toEqual({ startMs: 4000, endMs: 20000 });
+  });
+
+  it('finds where a tapped note is first played', () => {
+    expect(eventStartMs(satb, 'PT-m1-v1-e2')).toBeCloseTo(5000, 3);
+    expect(eventStartMs(satb, 'nope')).toBeUndefined();
+  });
+});

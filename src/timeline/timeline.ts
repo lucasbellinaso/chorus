@@ -222,3 +222,26 @@ export function measureInstanceAt(timeline: PlaybackTimeline, ms: number): numbe
   }
   return lo;
 }
+
+/**
+ * Time range covering score measures fromIndex..toIndex (inclusive) as first
+ * played: from the first time fromIndex is played until toIndex next ends.
+ * Returns null if the range is empty or never played in that order.
+ */
+export function loopRangeForMeasures(timeline: PlaybackTimeline, fromIndex: number, toIndex: number): { startMs: number; endMs: number } | null {
+  const list = timeline.measures;
+  const start = list.findIndex((m) => m.measureIndex === fromIndex);
+  if (start < 0) return null;
+  for (let i = start; i < list.length; i++) {
+    if (list[i]!.measureIndex === toIndex) {
+      const range = { startMs: list[start]!.startMs, endMs: list[i]!.endMs };
+      return range.endMs > range.startMs ? range : null;
+    }
+  }
+  return null;
+}
+
+/** Start time of the first played instance of an event, if it is played. */
+export function eventStartMs(timeline: PlaybackTimeline, eventId: string): number | undefined {
+  return timeline.events.find((e) => e.eventId === eventId)?.startMs;
+}

@@ -79,3 +79,50 @@ select, button {
 @media (orientation: landscape) and (max-height: 500px) {
   .sheet { max-height: 70dvh; }
 }
+.button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid #cbd5df; border-radius: 9px; background: #fff; color: var(--brand); cursor: pointer; }
+.button:focus-within, button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
+.open-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.voice-picker { margin: 12px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip[aria-pressed='true'] { background: var(--brand); color: #fff; font-weight: 700; text-decoration: underline; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.practice input[type='range'], .seek { width: 100%; accent-color: var(--accent); min-height: 44px; }
+.link { border: none; background: none; text-decoration: underline; min-height: 32px; padding: 4px; color: var(--accent); }
+.link:disabled { color: var(--muted); text-decoration: none; }
+.loop-label { display: block; margin-top: 14px; }
+.loop-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.loop-row select { min-width: 4.5em; }
+.sheet .chorus-active { cursor: pointer; }
+.sheet svg g { cursor: pointer; }
+/* Fixed transport at the bottom, so play, position and loop stay under the thumb. */
+body.has-transport-bar { padding-bottom: 150px; }
+.transport-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  background: rgba(255, 255, 255, 0.97); border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
+  padding: 6px 12px max(8px, env(safe-area-inset-bottom));
+}
+.transport-bar .seek-row, .transport-bar .transport { max-width: 960px; margin: 0 auto; }
+.seek-row { display: flex; align-items: center; gap: 10px; }
+.transport-bar .transport { margin: 2px auto 0; justify-content: center; }
+.measure-label { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 8ch; }
+@media (orientation: landscape) and (max-height: 500px) {
+  body.has-transport-bar { padding-bottom: 70px; }
+  .transport-bar { display: flex; align-items: center; gap: 12px; padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  .transport-bar .seek-row { flex: 1; margin: 0; }
+  .transport-bar .transport { margin: 0; flex-wrap: nowrap; }
+  .measure-label { display: none; }
+  .app-header { padding-top: 6px; padding-bottom: 6px; }
+}
+.bar-info { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; font-size: 0.85rem; white-space: nowrap; }
+.bar-info .position { min-width: 0; }
+.transport-bar .transport { flex-wrap: nowrap; gap: 8px; }
+.transport-bar .transport button { padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+.transport-bar .transport .play { min-width: 120px; }
+.practice .row.hint { font-size: 0.8rem; }
+body.has-transport-bar { padding-bottom: 120px; }
+@media (orientation: landscape) and (max-height: 500px) {
+  body.has-transport-bar { padding-bottom: 70px; }
+  .measure-label { display: inline; }
+}
