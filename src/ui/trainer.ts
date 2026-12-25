@@ -466,14 +466,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     fileInput.value = '';
     if (!file) return;
     const bytes = new Uint8Array(await file.arrayBuffer());
+    let isMscz = false;
     try {
-      if (detectFormat(bytes, file.name) === 'mscz') {
-        status.textContent = t('open.msczLater');
-        return;
-      }
+      isMscz = detectFormat(bytes, file.name) === 'mscz';
     } catch {
       /* openScore reports the error below */
     }
+    if (isMscz) status.textContent = t('open.msczConverting');
     await loadBytes(bytes, file.name, { isDemo: false });
   });
 

@@ -6,7 +6,9 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-webmscore.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-webmscore.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -24,6 +26,7 @@
   },
   "dependencies": {
     "opensheetmusicdisplay": "^3.0.0",
-    "tone": "^15.1.22"
+    "tone": "^15.1.22",
+    "webmscore": "^1.2.1"
   }
 }

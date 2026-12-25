@@ -7,6 +7,7 @@ Every dependency, with its license, why it is used and whether it ships in the b
 | Package | Version | License | Purpose | Loaded | Checked |
 |---|---|---|---|---|---|
 | opensheetmusicdisplay | 3.0.0 | BSD-3-Clause (© 2019 PhonicScore); bundles VexFlow 1.2.93 fork (MIT), JSZip 3.10.2 (MIT or GPL-3.0-or-later, used as MIT) and pako (MIT) | Draws the score as SVG | When a score is opened (separate chunk, about 386 KB gzipped) | 2026-12-25 |
+| webmscore | 1.2.1 | GPL-3.0 (MuseScore 4.0, © MuseScore BVBA and others; fonts under the GNU FreeFont license with the font exception); source at LibreScore/webmscore tag v1.2.1 | Converts `.mscz` to MusicXML | Only when a `.mscz` is opened, about 17 MB uncompressed (about 7 MB gzipped), copied from `node_modules` into `vendor/webmscore` by `scripts/copy-webmscore.mjs` at build time | 2026-12-25 |
 | tone | 15.1.22 | MIT (© 2014-2020 Yotam Mann) | Audio transport and synthesis on the Web Audio clock | On first press of Play (separate chunk, about 78 KB gzipped) | 2026-12-25 |
 
 ## Development only (not shipped)
