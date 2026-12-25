@@ -746,3 +746,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+----------------------------------------------------------------------
+webmscore 1.2.1 (LibreScore; MuseScore 4.0 compiled to WebAssembly)
+Loaded only when a .mscz file is opened. Corresponding source:
+https://github.com/LibreScore/webmscore/tree/v1.2.1 (commit 78db5eb5437ccf1d17e0c4820374ee12f8862ce9).
+The license notice below is from LICENSE.GPL in that source; the full text of the
+GNU General Public License version 3 is in Chorus's own LICENSE file.
+----------------------------------------------------------------------
+MuseScore, free and open source music notation software
+Copyright (C) 1999-2022 MuseScore BVBA and others
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License version 3 as published
+by the Free Software Foundation.
+
+All fonts included in Musescore are made available under the GNU Freefont License,
+and those fonts are covered by the following special exception:
+
+- If you create a document which uses fonts included in MuseScore, and
+embed this font or unaltered portions of this font into the document,
+then this font does not by itself cause the resulting document to be
+covered by the GNU General Public License. This exception does not
+however invalidate any other reasons why the document might be covered
+by the GNU General Public License. If you modify this font, you may
+extend this exception to your version of the font, but you are not
+obligated to do so. If you do not wish to do so, delete this exception
+statement from your version.
+
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU General Public License for more details.

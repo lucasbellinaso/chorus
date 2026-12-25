@@ -38,6 +38,8 @@ export type ImportErrorCode =
   | 'zip-invalid'
   | 'zip-unsupported'
   | 'mxl-no-score'
+  | 'mscz-incomplete'
+  | 'mscz-converter-unavailable'
   | 'unknown-format';
 
 const STEP_SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 } as const;

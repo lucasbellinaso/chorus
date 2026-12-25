@@ -40,15 +40,21 @@ export function detectFormat(bytes: Uint8Array, fileName = ''): ScoreFormat {
   throw new ImportError('unknown-format', fileName);
 }
 
-/** Opens MusicXML or MXL bytes, returning the score and the MusicXML text (for the renderer). */
+/** Opens MusicXML, MXL or MuseScore (.mscz) bytes, returning the score and the MusicXML text. */
 export async function openScore(bytes: Uint8Array, fileName = ''): Promise<{ score: Score; xml: string }> {
   const format = detectFormat(bytes, fileName);
-  if (format === 'mscz') throw new ImportError('unknown-format', 'mscz needs the MuseScore converter');
-  const xml = format === 'mxl' ? await extractMxl(bytes) : new TextDecoder().decode(bytes);
+  let xml: string;
+  if (format === 'mscz') {
+    // Loaded on demand: the converter is about 7 MB.
+    const { convertMscz } = await import('./mscz');
+    xml = await convertMscz(bytes);
+  } else {
+    xml = format === 'mxl' ? await extractMxl(bytes) : new TextDecoder().decode(bytes);
+  }
   return { score: parseMusicXml(xml), xml };
 }
 
-/** Opens MusicXML or MXL bytes. .mscz is handled elsewhere (on-demand converter). */
+/** Opens MusicXML, MXL or MuseScore (.mscz) bytes. */
 export async function importScore(bytes: Uint8Array, fileName = ''): Promise<Score> {
   return (await openScore(bytes, fileName)).score;
 }
