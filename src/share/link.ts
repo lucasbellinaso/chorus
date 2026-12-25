@@ -3,6 +3,7 @@
 // "#" to the server, so the score goes straight from the sender's phone to
 // the singer's without being stored or published by Chorus.
 import { ImportError } from '../import';
+import { CompactUnsupported, fromCompact, toCompact } from './compact';
 
 /**
  * Current link format: "s2." then standard base64 (A–Z a–z 0–9 + /) without
@@ -13,13 +14,33 @@ import { ImportError } from '../import';
 export const LINK_PREFIX = 's2.';
 const OLD_LINK_PREFIX = 's1.';
 /**
- * Longest message (title, composer, lead line and link) Chorus offers to
- * share. A message sent from Android to WhatsApp arrived cut at exactly
- * 20 000 characters, so the whole message stays under 19 000.
+ * Compact format: "s3." then base64 of the compact score text (compact.ts),
+ * about four to six times shorter than s2. Scores with something the compact
+ * text does not hold are sent as s2.
  */
-export const MAX_MESSAGE_LENGTH = 19000;
-/** Kept for the link alone; the message limit is the one that counts. */
-export const MAX_LINK_LENGTH = MAX_MESSAGE_LENGTH;
+export const COMPACT_PREFIX = 's3.';
+/**
+ * How far into a message the link may end. WhatsApp on Android makes a link
+ * clickable only up to about 4 000 characters from the start of the message
+ * (measured by the maintainer on 2026-12-25; WhatsApp on the iPhone opened
+ * one of 18 000). The conductor cannot know each singer's phone, so the
+ * Android limit, with a margin, is the one Chorus keeps.
+ */
+export const MAX_LINK_END = 3800;
+/**
+ * Up to here a link should open after one "Ler mais" on Android; past it
+ * WhatsApp may ask for "Ler mais" again and again, which is hard for older
+ * singers. An estimate until it is measured on a phone: Chorus suggests one
+ * link per voice beyond it.
+ */
+export const ONE_TAP_LINK_END = 900;
+/** Kept for the link alone. */
+export const MAX_LINK_LENGTH = MAX_LINK_END;
+/** Where the link ends in a shared message, counted from its start. */
+export function linkEnd(message: string, link: string): number {
+  const at = message.indexOf(link);
+  return at < 0 ? message.length : at + link.length;
+}
 
 /** Positions, sizes and looks that Chorus works out itself when it draws. */
 const LAYOUT_ATTRIBUTES = [
@@ -151,15 +172,38 @@ export function keepParts(xml: string, partIds: readonly string[]): string {
 
 /** Compresses MusicXML into the text that goes after "#". */
 export async function encodeScore(xml: string): Promise<string> {
-  const bytes = new TextEncoder().encode(minifyMusicXml(xml));
-  const compressed = await pump(streamOf(bytes).pipeThrough(new CompressionStream('deflate-raw')));
-  return LINK_PREFIX + toLinkBase64(compressed);
+  const minified = minifyMusicXml(xml);
+  const compact = compactOrNull(minified);
+  const text = compact ?? minified;
+  return (compact ? COMPACT_PREFIX : LINK_PREFIX) + (await deflateBase64(text));
+}
+
+/** The s2 link of a score, without trying the compact format. */
+export async function encodeScoreS2(xml: string): Promise<string> {
+  return LINK_PREFIX + (await deflateBase64(minifyMusicXml(xml)));
+}
+
+async function deflateBase64(text: string): Promise<string> {
+  const compressed = await pump(streamOf(new TextEncoder().encode(text)).pipeThrough(new CompressionStream('deflate-raw')));
+  return toLinkBase64(compressed);
+}
+
+/** The compact text, when it holds the whole score and reads back the same. */
+function compactOrNull(minified: string): string | null {
+  try {
+    const compact = toCompact(minified);
+    return toCompact(fromCompact(compact)) === compact ? compact : null;
+  } catch (error) {
+    if (!(error instanceof CompactUnsupported)) console.warn('compact link', error);
+    return null;
+  }
 }
 
 /** Reads the MusicXML back from the text after "#". */
 export async function decodeScore(fragment: string): Promise<string> {
   const payload = fragment.startsWith('#') ? fragment.slice(1) : fragment;
-  const current = payload.startsWith(LINK_PREFIX);
+  const compact = payload.startsWith(COMPACT_PREFIX);
+  const current = compact || payload.startsWith(LINK_PREFIX);
   if (!current && !payload.startsWith(OLD_LINK_PREFIX)) throw new ImportError('not-xml', 'not a score link');
   const body = cleanLinkBody(payload.slice(LINK_PREFIX.length), current);
   // Base64 never leaves a single character over: the link was cut.
@@ -172,7 +216,8 @@ export async function decodeScore(fragment: string): Promise<string> {
   }
   try {
     const inflated = await pump(streamOf(bytes).pipeThrough(new DecompressionStream('deflate-raw')));
-    return new TextDecoder().decode(inflated);
+    const text = new TextDecoder().decode(inflated);
+    return compact ? fromCompact(text) : text;
   } catch (error) {
     // Much of the score came out before the data ran short: cut, not garbled.
     if (error instanceof PartialStreamError && error.partial > 0) throw new ImportError('link-cut', `cut at ${payload.length} characters`);
@@ -200,7 +245,7 @@ function cleanLinkBody(body: string, current: boolean): string {
 /** True when the address fragment carries a score. */
 export function hasScoreInFragment(hash: string): boolean {
   const payload = hash.replace(/^#/, '');
-  return payload.startsWith(LINK_PREFIX) || payload.startsWith(OLD_LINK_PREFIX);
+  return payload.startsWith(LINK_PREFIX) || payload.startsWith(OLD_LINK_PREFIX) || payload.startsWith(COMPACT_PREFIX);
 }
 
 /**
@@ -246,9 +291,11 @@ export function shareMessage(title: string, composer: string, link: string, lead
   // A link with only some parts says which: "*Ave Verum* — Soprano e Contralto".
   const heading = [name, parts.trim()].filter(Boolean).join(' — ');
   if (heading) lines.push(heading);
-  if (composer.trim()) lines.push(composer.trim());
   // A long link: tell singers to open the whole message first.
   if (readMore && link.length > READ_MORE_FROM) lines.push(readMore);
-  lines.push(`${lead} ${link}`);
+  // The link comes early: WhatsApp on Android counts from the message's start.
+  lines.push(link);
+  const after = [composer.trim(), lead.trim()].filter(Boolean).join(' · ');
+  if (after) lines.push(after);
   return lines.join('\n');
 }

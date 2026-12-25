@@ -75,7 +75,7 @@ async function fromCacheThenRefresh(request, event) {
 // message with a Chorus link, arrives here as a form. A file is kept for a
 // moment in its own cache and the app opens it from there; a link opens.
 const SHARE_CACHE = 'chorus-share';
-const LINK_IN_TEXT = /https?:\/\/\S*#(s[12]\.[A-Za-z0-9+/_-]+)/;
+const LINK_IN_TEXT = /https?:\/\/\S*#(s[123]\.[A-Za-z0-9+/_-]+)/;
 
 async function receiveShare(request) {
   const scope = self.registration.scope;

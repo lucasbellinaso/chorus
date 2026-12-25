@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
-import { toLinkBase64, MAX_MESSAGE_LENGTH, MAX_LINK_LENGTH, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
+import { toLinkBase64, MAX_LINK_END, MAX_LINK_LENGTH, linkEnd, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, encodeScoreS2, fromBase64Url, hasScoreInFragment, minifyMusicXml, toBase64Url } from '../src/share/link';
 
 const satb = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
 const satb32 = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8');
@@ -10,9 +10,8 @@ const satb32 = readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'ut
 describe('score links', () => {
   it('round-trips the fixture to exactly the same score', async () => {
     const payload = await encodeScore(satb);
-    expect(payload.startsWith('s2.')).toBe(true);
     expect(payload).not.toMatch(/[_*~=]/);
-    expect(payload).toMatch(/^s2\.[A-Za-z0-9+/]+$/);
+    expect(payload).toMatch(/^s3\.[A-Za-z0-9+/]+$/);
     const xml = await decodeScore(`#${payload}`);
     expect(parseMusicXml(xml)).toEqual(parseMusicXml(satb));
   });
@@ -69,10 +68,10 @@ describe('share message', () => {
     expect(buildScoreLink('https://x.example/chorus/', 's1.Q', '***')).toBe('https://x.example/chorus/#s1.Q');
   });
 
-  it('starts with the piece in WhatsApp bold, then the composer, then the link', () => {
-    expect(shareMessage('Ave Verum Corpus', 'William Byrd', 'https://l', 'Ensaio no Chorus:')).toBe('*Ave Verum Corpus*\nWilliam Byrd\nEnsaio no Chorus: https://l');
-    expect(shareMessage('Ave *Verum*', '', 'https://l', 'Rehearse on Chorus:')).toBe('*Ave Verum*\nRehearse on Chorus: https://l');
-    expect(shareMessage('', '', 'https://l', 'Lead:')).toBe('Lead: https://l');
+  it('starts with the piece in WhatsApp bold, then the link, then the composer', () => {
+    expect(shareMessage('Ave Verum Corpus', 'William Byrd', 'https://l', 'Ensaio no Chorus')).toBe('*Ave Verum Corpus*\nhttps://l\nWilliam Byrd · Ensaio no Chorus');
+    expect(shareMessage('Ave *Verum*', '', 'https://l', 'Rehearse in Chorus')).toBe('*Ave Verum*\nhttps://l\nRehearse in Chorus');
+    expect(shareMessage('', '', 'https://l', 'Lead')).toBe('https://l\nLead');
   });
 });
 
@@ -102,8 +101,8 @@ describe('links for long scores', () => {
   });
 
   it('names the parts of a partial link after the title', () => {
-    expect(shareMessage('Ave Verum', 'Mozart', 'https://x/#s1.Q', 'Ensaie:', 'Soprano e Contralto')).toBe('*Ave Verum* — Soprano e Contralto\nMozart\nEnsaie: https://x/#s1.Q');
-    expect(shareMessage('Ave Verum', '', 'L', 'Ensaie:')).toBe('*Ave Verum*\nEnsaie: L');
+    expect(shareMessage('Ave Verum', 'Mozart', 'https://x/#s1.Q', 'Ensaie', 'Soprano e Contralto')).toBe('*Ave Verum* — Soprano e Contralto\nhttps://x/#s1.Q\nMozart · Ensaie');
+    expect(shareMessage('Ave Verum', '', 'L', 'Ensaie')).toBe('*Ave Verum*\nL\nEnsaie');
   });
 });
 
@@ -113,12 +112,12 @@ describe('links WhatsApp leaves whole', () => {
     const link = buildScoreLink('https://lucasbellinaso.github.io/chorus/', await encodeScore(xml), '*Baba_Yetu* ~ vozes e solos');
     expect(link).not.toMatch(/[_*~]/);
     expect(link.slice(-1)).toMatch(/[A-Za-z0-9+/]/);
-    expect(await decodeScore(new URL(link).hash)).toBe(minifyMusicXml(xml));
+    expect(parseMusicXml(await decodeScore(new URL(link).hash))).toEqual(parseMusicXml(xml));
   });
 
   it('still opens links in the first format, s1 (base64url)', async () => {
     const xml = readFileSync(('tests/fixtures/satb-synthetic.musicxml'), 'utf8');
-    const s2 = await encodeScore(xml);
+    const s2 = await encodeScoreS2(xml);
     const s1 = 's1.' + s2.slice(3).replace(/\+/g, '-').replace(/\//g, '_');
     expect(hasScoreInFragment('#' + s1)).toBe(true);
     expect(await decodeScore('#' + s1)).toBe(await decodeScore('#' + s2));
@@ -129,6 +128,7 @@ describe('links WhatsApp leaves whole', () => {
     expect(toLinkBase64(bytes)).toMatch(/[+/]/);
     const xml = readFileSync(('tests/fixtures/satb-synthetic.musicxml'), 'utf8');
     const s2 = await encodeScore(xml);
+    expect(s2).toMatch(/[+/]/);
     expect(await decodeScore('#' + s2.replace(/\+/g, '%2B').replace(/\//g, '%2F'))).toBe(await decodeScore('#' + s2));
   });
 });
@@ -154,8 +154,10 @@ describe('links that arrive changed or cut', () => {
     expect(await decodeScore('#' + encodeURIComponent(payload))).toBe(xml);
   });
 
-  it('keeps the whole shared message under 19 000 characters', () => {
-    expect(MAX_MESSAGE_LENGTH).toBeLessThan(20000);
+  it('keeps the link ending before WhatsApp on Android stops making it clickable', () => {
+    expect(MAX_LINK_END).toBeLessThan(4000);
+    const message = shareMessage('Ave', 'Mozart', 'https://x/#s3.ABC', 'Ensaio');
+    expect(linkEnd(message, 'https://x/#s3.ABC')).toBe('*Ave*\nhttps://x/#s3.ABC'.length);
   });
 });
 
@@ -163,7 +165,7 @@ describe('read more hint', () => {
   it('asks to open the whole message only when the link is long', () => {
     const hint = 'Toque em *Ler mais* antes de abrir o link.';
     expect(shareMessage('Ave', '', 'https://x/#s2.' + 'A'.repeat(100), 'Ensaio:', '', hint)).not.toContain('Ler mais');
-    const long = shareMessage('Ave', 'Mozart', 'https://x/#s2.' + 'A'.repeat(5000), 'Ensaio:', '', hint);
-    expect(long.split('\n')).toEqual(['*Ave*', 'Mozart', hint, expect.stringMatching(/^Ensaio: https:/)]);
+    const long = shareMessage('Ave', 'Mozart', 'https://x/#s2.' + 'A'.repeat(5000), 'Ensaio', '', hint);
+    expect(long.split('\n')).toEqual(['*Ave*', hint, expect.stringMatching(/^https:/), 'Mozart · Ensaio']);
   });
 });
