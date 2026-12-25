@@ -75,6 +75,10 @@ function toPartSet(parts: string | string[] | null): Set<string> | null {
   return list.length > 0 ? new Set(list) : null;
 }
 
+/** OSMD spacing, in its units of a tenth of a staff's height, for each layout. */
+const PAGE_SPACING = { PageTopMargin: 5, PageBottomMargin: 5, StaffDistance: 7, BetweenStaffDistance: 5, MinSkyBottomDistBetweenStaves: 1 };
+const FLOW_SPACING = { PageTopMargin: 0.5, PageBottomMargin: 0.5, StaffDistance: 3, BetweenStaffDistance: 2.5, MinSkyBottomDistBetweenStaves: 0.5 };
+
 export class NotationView {
   private osmd: Osmd | undefined;
   private score: Score | undefined;
@@ -139,6 +143,7 @@ export class NotationView {
     this.osmd.setOptions({ renderSingleHorizontalStaffline: layout === 'flow' });
     this.container.classList.toggle('flow', layout === 'flow');
     await this.osmd.load(xml);
+    this.applySpacing(layout);
     this.applyPartVisibility();
     this.render();
     if (!this.resizeObserver && typeof ResizeObserver !== 'undefined') {
@@ -152,6 +157,17 @@ export class NotationView {
       });
       this.resizeObserver.observe(this.container);
     }
+  }
+
+  /**
+   * Flow layout keeps little white space around the line: thin margins above
+   * the first staff (the tempo mark still fits) and below the last, and
+   * staves as close as their notes, lyrics and marks allow, so more of the
+   * score box is music. Page layout keeps OSMD's own spacing.
+   */
+  private applySpacing(layout: NotationLayout): void {
+    if (!this.osmd) return;
+    Object.assign(this.osmd.EngravingRules, layout === 'flow' ? FLOW_SPACING : PAGE_SPACING);
   }
 
   /** Draws the score at the container's current width and rebuilds the render map. */
@@ -175,7 +191,7 @@ export class NotationView {
   /**
    * Flow layout on a short screen (a phone turned sideways): shrink the line
    * so every staff fits the score box's height, down to 55 % (42 % in a
-   * very short box).
+   * short box, such as a phone held sideways).
    */
   private fitFlowHeight(): void {
     const svg = this.container.querySelector('svg');
@@ -185,7 +201,7 @@ export class NotationView {
     if (height <= limit) return;
     // A short box (a phone held sideways) may shrink further, so every staff
     // still fits its height.
-    const floor = limit < 280 ? 0.42 : 0.55;
+    const floor = limit < 340 ? 0.42 : 0.55;
     const zoom = Math.max(floor, Math.floor((limit / height) * 100) / 100);
     this.osmd.zoom = zoom;
     this.osmd.render();

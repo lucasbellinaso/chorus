@@ -342,3 +342,57 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   .notation.panel { padding: 2px; }
   .transport-bar { padding-top: 2px; }
 }
+.voice-picker[hidden] { display: none !important; }
+/* Phone held sideways, second version: the score gets almost all the
+   screen. The transport buttons stand in a column at the right (play wide on
+   top, then pairs), with the ⋮ menu above them. One thin strip at the bottom
+   holds the voices as square buttons with their initials (full name as
+   label), the Destacar, Só a minha, Instrumentos and PDF icons, then the
+   position slider and the bar number. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root { --side-width: 150px; }
+  body.has-transport-bar { padding-bottom: var(--transport-height, 56px); }
+  main { padding: max(2px, env(safe-area-inset-top)) calc(var(--side-width) + 4px + env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); }
+  .notation.panel { padding: 0; border: none; box-shadow: none; border-radius: 0; }
+  /* Right column. */
+  .transport-bar {
+    top: 0; bottom: 0; left: auto; right: 0; width: calc(var(--side-width) + env(safe-area-inset-right)); display: block;
+    padding: calc(max(4px, env(safe-area-inset-top)) + 54px) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) 6px;
+    border-top: none; border-left: 1px solid var(--line); box-shadow: -4px 0 16px rgba(0, 0, 0, 0.08);
+  }
+  .transport-bar .transport { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(48px, 1fr); gap: 6px; width: 100%; max-width: none; height: 100%; margin: 0; }
+  .transport-bar .transport .icon-button, .transport-bar .transport .play.icon-button { min-width: 0; min-height: 48px; padding: 0; }
+  .transport-bar .transport .icon { width: 30px; height: 30px; }
+  .transport-bar .transport .play { grid-column: 1 / -1; order: 1; }
+  .transport-bar .transport > :nth-child(2) { order: 2; } /* back a bar */
+  .transport-bar .transport > :nth-child(4) { order: 3; } /* forward a bar */
+  .transport-bar .transport > :nth-child(1) { order: 4; } /* back to the start */
+  .transport-bar .transport > :nth-child(5) { order: 5; } /* repeat */
+  .transport-bar .transport > :nth-child(6) { order: 6; } /* metronome */
+  .transport-bar .transport > :nth-child(7) { order: 7; } /* settings */
+  .app-header { top: max(4px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); width: calc(var(--side-width) - 12px); z-index: 31; }
+  .header-slot .menu-button { flex: 1; min-height: 48px; }
+  /* Bottom strip: voices and their controls, then the position. */
+  .voice-picker {
+    position: fixed; left: max(4px, env(safe-area-inset-left)); bottom: 0; z-index: 11; margin: 0; gap: 4px;
+    flex-direction: row; align-items: center; padding: 4px 0 max(4px, env(safe-area-inset-bottom)); background: #fff;
+  }
+  .voice-picker .chips { display: flex; flex: none; gap: 4px; }
+  .voice-picker .chips > .chip { width: 48px; min-height: 48px; padding: 0; font-size: 1.15rem; font-weight: 700; }
+  .control-row { display: flex; gap: 4px; margin-left: 6px; }
+  .control-row .control-button { flex: none; width: 48px; min-width: 48px; max-width: none; min-height: 48px; padding: 0; }
+  .control-row .control-button > span { display: none; }
+  .control-row .control-button .icon { width: 28px; height: 28px; }
+  .transport-bar .seek-row {
+    position: fixed; bottom: 0; left: calc(max(4px, env(safe-area-inset-left)) + var(--voice-strip, 0px) + 10px); right: calc(var(--side-width) + env(safe-area-inset-right));
+    z-index: 11; min-height: 56px; margin: 0; padding: 4px 10px max(4px, env(safe-area-inset-bottom)) 4px; background: #fff;
+  }
+  .measure-label { display: inline; }
+  .settings-sheet { right: calc(var(--side-width) + env(safe-area-inset-right)); bottom: var(--transport-height, 56px); max-height: calc(100dvh - var(--transport-height, 56px) - 8px); }
+}
+/* Sideways, the bar number is enough beside the slider; the time stays in
+   the spoken label of the slider. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .bar-info .position { display: none; }
+  .bar-info { font-size: 1rem; }
+}
