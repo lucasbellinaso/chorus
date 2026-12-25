@@ -8,7 +8,7 @@ import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
 import type { NotationLayout, NotationView } from '../notation/osmd-view';
-import type { Score } from '../model/score';
+import type { Part, Score } from '../model/score';
 import {
   buildTimeline,
   eventStartMs,
@@ -23,7 +23,7 @@ import { clearPreferences, loadPreferences, matchVoice, savePreferences } from '
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
-import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind } from './voice-select';
+import { displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -40,6 +40,8 @@ interface State {
   voices: string[];
   /** Instrumental parts (piano, organ…) heard and shown. */
   instrumentsOn: boolean;
+  /** Per instrument, from the settings sheet; saved with the song. */
+  instrumentSettings: Record<string, InstrumentSetting>;
   metronome: MetronomeSettings;
   /** What the chosen voices do: highlight them, or show and play only them. */
   mode: VoiceMode;
@@ -102,6 +104,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     mix: {},
     voices: [],
     instrumentsOn: prefs.instrumentsOn ?? true,
+    instrumentSettings: {},
     metronome: { ...DEFAULT_METRONOME, ...prefs.metronome },
     mode: 'none',
     layout: 'flow',
@@ -230,7 +233,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const mixerTitle = el('h3');
   const mixerRows = el('div', { class: 'mixer-rows' });
   const soundNote = el('p', { class: 'hint' });
-  mixer.append(mixerTitle, mixerRows, soundNote);
+  // Instruments, when the score has any: volume, Tocar, Mostrar na partitura.
+  const instrumentRows = el('div', { class: 'instrument-settings', hidden: '' });
+  const instrumentTitle = el('h3');
+  const instrumentHint = el('p', { class: 'hint' });
+  const instrumentList = el('div', { class: 'instrument-list' });
+  instrumentRows.append(instrumentTitle, instrumentHint, instrumentList);
+  mixer.append(mixerTitle, mixerRows, instrumentRows, soundNote);
   // Forget the voice and settings remembered across songs.
   const resetPrefs = el('button', { type: 'button', class: 'button reset-prefs' });
   const resetPrefsNote = el('p', { class: 'hint', 'aria-live': 'polite' });
@@ -354,7 +363,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function voiceChoice(): VoiceChoice {
-    return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, mode: state.mode, instrumentsOn: state.instrumentsOn };
+    return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, mode: state.mode, instrumentsOn: state.instrumentsOn, instrumentSettings: state.instrumentSettings };
   }
 
   /** Parts drawn (forPdf: put in the PDF); null when that is every part. */
@@ -622,7 +631,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function renderMixer(): void {
-    const parts = state.score?.parts ?? [];
+    const parts = (state.score?.parts ?? []).filter((p) => p.kind !== 'instrument');
+    const instruments = (state.score?.parts ?? []).filter((p) => p.kind === 'instrument');
+    instrumentRows.hidden = instruments.length === 0;
+    instrumentTitle.textContent = t('instruments.title');
+    instrumentHint.textContent = t('instruments.hint');
+    instrumentList.replaceChildren(...instruments.map(instrumentRow));
     mixerRows.replaceChildren(
       ...parts.map((part) => {
         const mix = getMix(part.id);
@@ -640,6 +654,43 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       }),
       metronomeRow(),
     );
+  }
+
+  /**
+   * An instrument in the settings: its volume, Tocar and Mostrar na
+   * partitura, big enough to tap, for the conductor who plays along.
+   */
+  function instrumentRow(part: Part): HTMLElement {
+    const mix = getMix(part.id);
+    const own = state.instrumentSettings[part.id] ?? {};
+    const shown = shownParts();
+    const isShown = shown === null || shown.includes(part.id);
+    const row = el('div', { class: 'instrument-row' });
+    const head = el('div', { class: 'instrument-head' });
+    head.append(el('span', { class: 'part-name' }, part.name));
+    const slider = el('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(mix.gain * 100)), 'aria-label': t('mixer.volume', { part: part.name }) });
+    slider.addEventListener('input', () => setInstrumentSetting(part.id, { gain: Number(slider.value) / 100 }, false));
+    slider.addEventListener('change', () => renderMixer());
+    const play = el('button', { type: 'button', class: 'toggle instrument-toggle', 'aria-pressed': String(state.instrumentsOn && own.play !== false), 'aria-label': t('instruments.playLabel', { part: part.name }) }, t('instruments.play'));
+    play.disabled = !state.instrumentsOn;
+    play.addEventListener('click', () => setInstrumentSetting(part.id, { play: own.play === false }));
+    const show = el('button', { type: 'button', class: 'toggle instrument-toggle', 'aria-pressed': String(state.instrumentsOn && isShown), 'aria-label': t('instruments.showLabel', { part: part.name }) }, t('instruments.show'));
+    show.disabled = !state.instrumentsOn;
+    show.addEventListener('click', () => setInstrumentSetting(part.id, { show: !isShown }));
+    const toggles = el('div', { class: 'instrument-toggles' });
+    toggles.append(play, show);
+    row.append(head, slider, toggles);
+    return row;
+  }
+
+  /** Changes one instrument's setting, then sound, score and the saved song. */
+  function setInstrumentSetting(partId: string, change: InstrumentSetting, render = true): void {
+    state.instrumentSettings = { ...state.instrumentSettings, [partId]: { ...state.instrumentSettings[partId], ...change } };
+    if (render) applyVoiceChoice();
+    else {
+      applyVoiceMix();
+      rememberChoices();
+    }
   }
 
   function renderPractice(): void {
@@ -1215,6 +1266,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.voices = [];
       state.mode = 'none';
       state.instrumentsOn = prefs.instrumentsOn ?? true;
+      state.instrumentSettings = {};
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
       abStart = null;
       applyPending(score);
@@ -1334,6 +1386,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         savePrompt.hidden = false;
       } else savePrompt.hidden = true;
       const saved = opened ?? song;
+      const instrumentIdsHere = score.parts.filter((p) => p.kind === 'instrument').map((p) => p.id);
+      const ownInstruments = Object.fromEntries(Object.entries(saved.instruments ?? {}).filter(([id]) => instrumentIdsHere.includes(id)));
+      if (Object.keys(ownInstruments).length > 0) {
+        state.instrumentSettings = ownInstruments;
+        applyVoiceChoice();
+      }
       const singing = score.parts.filter((p) => p.kind !== 'instrument').map((p) => p.id);
       const voices = saved.voices.filter((id) => singing.includes(id));
       if (state.voices.length === 0 && voices.length > 0) {
@@ -1353,7 +1411,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!id) return;
     window.clearTimeout(rememberTimer);
     rememberTimer = window.setTimeout(() => {
-      void library.update(id, { voices: [...state.voices], mode: state.voices.length ? state.mode : 'none', transpose: state.transpose }).catch(() => undefined);
+      void library.update(id, { voices: [...state.voices], mode: state.voices.length ? state.mode : 'none', transpose: state.transpose, instruments: { ...state.instrumentSettings } }).catch(() => undefined);
     }, 400);
   }
 

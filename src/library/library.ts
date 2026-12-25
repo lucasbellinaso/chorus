@@ -21,6 +21,8 @@ export interface SavedSong {
   lastUsed: number;
   /** The singer chose to keep it in Minhas músicas. */
   saved: boolean;
+  /** Per instrument: volume, whether it plays and whether it is drawn. */
+  instruments?: Record<string, { gain?: number; play?: boolean; show?: boolean }>;
 }
 
 /** Where songs are kept: IndexedDB in the app, a Map in tests. */
@@ -101,6 +103,7 @@ export class Library {
       composer: entry.composer,
       xml: entry.xml,
       voices: old?.voices ?? [],
+      ...(old?.instruments ? { instruments: old.instruments } : {}),
       mode: old?.mode ?? 'none',
       transpose: sameScore ? (old?.transpose ?? 0) : 0,
       lastUsed: now,
@@ -112,7 +115,7 @@ export class Library {
   }
 
   /** Records the singer's choices for a song, or saves it. */
-  async update(id: string, choices: Partial<Pick<SavedSong, 'voices' | 'mode' | 'transpose' | 'saved'>>, now = Date.now()): Promise<void> {
+  async update(id: string, choices: Partial<Pick<SavedSong, 'voices' | 'mode' | 'transpose' | 'saved' | 'instruments'>>, now = Date.now()): Promise<void> {
     const song = await this.store.get(id);
     if (!song) return;
     await this.store.put({ ...song, ...choices, lastUsed: now });
