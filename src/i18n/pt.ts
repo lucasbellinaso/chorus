@@ -132,4 +132,6 @@ export const pt: Messages = {
   'library.save': 'Salvar',
   'library.notNow': 'Agora não',
   'library.saved': 'Música salva no celular, em Minhas músicas.',
+  'prefs.reset': 'Restaurar padrões',
+  'prefs.resetDone': 'Pronto. O app não lembra mais a sua voz e os ajustes para músicas novas.',
 };

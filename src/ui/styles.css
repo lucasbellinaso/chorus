@@ -411,3 +411,4 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 @media (orientation: landscape) and (max-height: 500px) {
   .save-prompt { left: calc(var(--side-width, 56px) + 8px); }
 }
+.reset-prefs { margin-top: 12px; min-height: 48px; }

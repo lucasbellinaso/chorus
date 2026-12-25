@@ -132,4 +132,6 @@ export const es: Messages = {
   'library.save': 'Guardar',
   'library.notNow': 'Ahora no',
   'library.saved': 'Canción guardada en el teléfono, en Mis canciones.',
+  'prefs.reset': 'Restaurar valores predeterminados',
+  'prefs.resetDone': 'Listo. La app ya no recuerda tu voz y ajustes para canciones nuevas.',
 };
