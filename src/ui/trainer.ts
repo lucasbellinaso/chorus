@@ -3,7 +3,7 @@
 // selection and the per-voice mixer. Audio timing lives in the Player; this
 // module only reads its position to update the page.
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
-import { AudioBlockedError, Player, unlockAudio, type AudioBackend } from '../audio/player';
+import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBackend, type MetronomeSettings } from '../audio/player';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore } from '../import';
 import type { NotationLayout, NotationView } from '../notation/osmd-view';
@@ -18,6 +18,7 @@ import {
   type PlaybackTimeline,
 } from '../timeline/timeline';
 import { MAX_LINK_LENGTH, buildScoreLink, decodeScore, encodeScore, hasScoreInFragment } from '../share/link';
+import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
@@ -32,6 +33,7 @@ interface State {
   view?: NotationView;
   mix: Record<string, PartMix>;
   voice: string | null;
+  metronome: MetronomeSettings;
   onlyMine: boolean; // individual-part view: draw only the chosen voice
   layout: NotationLayout;
   tempo: number; // percent
@@ -82,6 +84,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const state: State = {
     mix: {},
     voice: null,
+    metronome: { ...DEFAULT_METRONOME },
     onlyMine: false,
     layout: 'flow',
     tempo: initial.tempo ?? 100,
@@ -92,6 +95,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     seeking: false,
   };
   let makingPdf = false; // a PDF is being made
+  let abStart: number | null = null; // A marked, waiting for B (measure index)
   let pending: RehearsalSettings | undefined = initial; // applied once the score loads
   const createBackend = options.backend ?? (async (context?: AudioContext) => (await import('../audio/tone-backend')).createToneBackend(context));
 
@@ -173,7 +177,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const loopToggle = el('button', { type: 'button', class: 'toggle', 'aria-pressed': 'false' });
   loopRow.append(loopFromLabel, loopFrom, loopToLabel, loopTo, loopToggle);
   const loopStatus = el('p', { class: 'hint', 'aria-live': 'polite' });
-  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, loopLabel, loopRow, loopStatus);
+  const countInLabel = el('label', { class: 'check' });
+  const countInBox = el('input', { type: 'checkbox' });
+  const countInText = el('span');
+  countInLabel.append(countInBox, countInText);
+  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, countInLabel, loopLabel, loopRow, loopStatus);
 
   const mixer = el('div', { class: 'mixer' });
   const mixerTitle = el('h3');
@@ -197,8 +205,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const playButton = el('button', { class: 'play icon-button', type: 'button' });
   const nextButton = el('button', { type: 'button', class: 'icon-button' });
   const loopQuick = el('button', { type: 'button', class: 'toggle icon-button', 'aria-pressed': 'false' });
+  const metronomeButton = el('button', { type: 'button', class: 'toggle icon-button', 'aria-pressed': 'false' });
   const settingsButton = el('button', { type: 'button', class: 'toggle icon-button', 'aria-pressed': 'false', 'aria-controls': 'settings-sheet' });
-  buttons.append(stopButton, prevButton, playButton, nextButton, loopQuick, settingsButton);
+  buttons.append(stopButton, prevButton, playButton, nextButton, loopQuick, metronomeButton, settingsButton);
   bar.append(seekRow, buttons);
 
   // Diagnostics for testing on a phone: ?debug=fps shows frame rate, the
@@ -270,6 +279,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function setLoop(change: Partial<State['loop']>): void {
     state.loop = { ...state.loop, ...change };
+    if (state.loop.on) abStart = null;
+    state.view?.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : abStart !== null ? { from: abStart, to: abStart } : null);
     applyLoop();
     renderPractice();
     renderTransport();
@@ -339,6 +350,21 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     renderHighlight();
   }
 
+  function setMetronome(change: Partial<MetronomeSettings>): void {
+    state.metronome = { ...state.metronome, ...change };
+    state.player?.setMetronome(change);
+  }
+
+  /** Mixer row for the metronome: its own volume. */
+  function metronomeRow(): HTMLElement {
+    const row = el('div', { class: 'mixer-row metronome-row' });
+    const name = el('span', { class: 'part-name' }, t('metronome.volume'));
+    const slider = el('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(state.metronome.gain * 100)), 'aria-label': t('metronome.volumeLabel') });
+    slider.addEventListener('input', () => setMetronome({ gain: Number(slider.value) / 100 }));
+    row.append(name, slider);
+    return row;
+  }
+
   function renderMixer(): void {
     const parts = state.score?.parts ?? [];
     mixerRows.replaceChildren(
@@ -356,6 +382,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         row.append(name, slider, mute, solo);
         return row;
       }),
+      metronomeRow(),
     );
   }
 
@@ -368,6 +395,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     tempoFaster.textContent = t('tempo.faster');
     tempoReset.textContent = t('tempo.reset');
     tempoReset.disabled = state.tempo === 100;
+    countInText.textContent = t('metronome.countIn');
+    countInBox.checked = state.metronome.countIn;
     loopLabel.textContent = t('loop.label');
     loopFromLabel.textContent = t('loop.from');
     loopToLabel.textContent = t('loop.to');
@@ -412,7 +441,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     prevButton.disabled = !state.timeline;
     setIcon(nextButton, 'next', t('player.nextMeasure'));
     nextButton.disabled = !state.timeline;
-    setIcon(loopQuick, 'loop', t('loop.toggle'));
+    const stage: AbStage = state.loop.on ? 'on' : abStart !== null ? 'a' : 'off';
+    const barName = (index: number) => state.score?.measures[index]?.number || String(index + 1);
+    const abLabel = stage === 'off' ? t('ab.setA') : stage === 'a' ? t('ab.setB', { bar: barName(abStart!) }) : t('ab.off', { from: barName(state.loop.from), to: barName(state.loop.to) });
+    if (loopQuick.dataset.stage !== stage) {
+      loopQuick.innerHTML = iconSvg('loop');
+      if (stage !== 'off') loopQuick.append(el('span', { class: 'ab-badge', 'aria-hidden': 'true' }, stage === 'a' ? 'A' : 'A-B'));
+      loopQuick.dataset.stage = stage;
+    }
+    loopQuick.setAttribute('aria-label', abLabel);
+    loopQuick.title = abLabel;
+    loopQuick.classList.toggle('ab-waiting', stage === 'a');
+    setIcon(metronomeButton, 'metronome', t('metronome.toggle'));
+    metronomeButton.setAttribute('aria-pressed', String(state.metronome.on));
     setIcon(settingsButton, 'settings', t('settings.label'));
     settingsButton.setAttribute('aria-pressed', String(!settingsSheet.hidden));
     settingsButton.setAttribute('aria-expanded', String(!settingsSheet.hidden));
@@ -586,6 +627,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const player = new Player(await createBackend(context));
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
+    player.setMetronome(state.metronome);
     player.setTempo(state.tempo / 100);
     player.onEnd(() => {
       renderTransport();
@@ -733,6 +775,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (open) settingsClose.focus();
   }
   settingsButton.addEventListener('click', () => toggleSettings());
+  metronomeButton.addEventListener('click', () => {
+    setMetronome({ on: !state.metronome.on });
+    renderTransport();
+  });
+  countInBox.addEventListener('change', () => setMetronome({ countIn: countInBox.checked }));
   settingsClose.addEventListener('click', () => {
     toggleSettings(false);
     settingsButton.focus();
@@ -744,9 +791,28 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setLoop({ from, to: Math.max(from, state.loop.to) });
   });
   loopTo.addEventListener('change', () => setLoop({ to: Number(loopTo.value) }));
-  const toggleLoop = () => setLoop({ on: !state.loop.on });
-  loopToggle.addEventListener('click', toggleLoop);
-  loopQuick.addEventListener('click', toggleLoop);
+  loopToggle.addEventListener('click', () => {
+    abStart = null;
+    setLoop({ on: !state.loop.on });
+  });
+  // A-B: start, end and repeat, off.
+  loopQuick.addEventListener('click', () => {
+    if (!state.timeline) return;
+    const instance = state.timeline.measures[measureInstanceAt(state.timeline, currentMs())];
+    const current = instance?.measureIndex ?? 0;
+    const stage: AbStage = state.loop.on ? 'on' : abStart !== null ? 'a' : 'off';
+    const next = nextAb({ stage, from: abStart ?? state.loop.from, to: state.loop.to }, current);
+    if (next.stage === 'a') {
+      abStart = next.from;
+      state.view?.markMeasures({ from: next.from, to: next.from });
+      renderTransport();
+    } else if (next.stage === 'on') {
+      abStart = null;
+      setLoop({ from: next.from, to: next.to, on: true });
+    } else {
+      setLoop({ on: false });
+    }
+  });
 
   sheet.addEventListener('click', (event) => {
     const id = state.view?.eventAt(event.target);
@@ -833,6 +899,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.mix = {};
       state.voice = null;
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
+      abStart = null;
       applyPending(score);
       state.player?.load(state.timeline, score.parts);
       for (const part of score.parts) state.player?.setMix(part.id, state.mix[part.id] ?? { ...DEFAULT_MIX });
@@ -875,6 +942,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       }
       await state.view.load(xml, score, state.layout, state.timeline);
       state.view.emphasizePart(state.voice);
+      state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
       state.view.showOnlyPart(state.onlyMine ? state.voice : null);
       notationStatus.textContent = '';
     } catch (error) {

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { buildTimeline, eventsAt, expandRepeats, measureInstanceAt, notesAt } from '../src/timeline/timeline';
+import { countIn } from '../src/timeline/timeline';
 import { scoreXml } from './helpers';
 
 const satb = parseMusicXml(readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8'));
@@ -120,5 +121,36 @@ describe('playback timeline: repeats and tempo', () => {
       [3000, 5000],
       [5000, 6000],
     ]);
+  });
+});
+
+describe('metronome beats', () => {
+  const note = (dur: number) => `<note><pitch><step>C</step><octave>4</octave></pitch><duration>${dur}</duration></note>`;
+  const timeSig = (beats: number, type: number) => `<attributes><divisions>2</divisions><time><beats>${beats}</beats><beat-type>${type}</beat-type></time></attributes><sound tempo="60"/>`;
+  const build = (measures: string) => buildTimeline(parseMusicXml(scoreXml([{ id: 'P1', name: 'S', measures }])));
+
+  it('clicks each quarter in 4/4 and 3/4, accenting the first beat', () => {
+    const tl = build(`<measure number="1">${timeSig(4, 4)}${note(8)}</measure><measure number="2"><attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>${note(6)}</measure>`);
+    expect(tl.beats.map((b) => [b.startMs, b.accent])).toEqual([
+      [0, true], [1000, false], [2000, false], [3000, false],
+      [4000, true], [5000, false], [6000, false],
+    ]);
+  });
+
+  it('clicks the dotted quarter in 6/8', () => {
+    const tl = build(`<measure number="1">${timeSig(6, 8)}${note(6)}</measure>`);
+    expect(tl.beats.map((b) => b.startMs)).toEqual([0, 1500]);
+  });
+
+  it('lines up a pickup bar with its end and does not accent it', () => {
+    const tl = build(`<measure number="0" implicit="yes">${timeSig(4, 4)}${note(2)}</measure><measure number="1">${note(8)}</measure>`);
+    expect(tl.beats.slice(0, 2).map((b) => [b.startMs, b.accent])).toEqual([[0, false], [1000, true]]);
+    // A count-in from the pickup still counts a full bar of four.
+    expect(countIn(tl, 0, 1).clicks).toHaveLength(4);
+  });
+
+  it('follows a tempo change inside a bar and repeats', () => {
+    const tl = build(`<measure number="1">${timeSig(4, 4)}${note(4)}<sound tempo="120"/>${note(4)}<barline location="right"><repeat direction="backward"/></barline></measure>`);
+    expect(tl.beats.map((b) => b.startMs)).toEqual([0, 1000, 2000, 2500, 3000, 4000, 5000, 5500]);
   });
 });

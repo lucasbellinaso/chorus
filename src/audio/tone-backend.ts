@@ -3,7 +3,7 @@
 // Sound: a soft synthesized voice per part (filtered triangle-like tone with
 // a gentle envelope). Sampled choir sounds are a later option.
 import type { Part } from '../model/score';
-import { AudioBlockedError, type AudioBackend, type VoiceLike } from './player';
+import { AudioBlockedError, type AudioBackend, type ClickLike, type VoiceLike } from './player';
 
 const START_TIMEOUT_MS = 3000;
 
@@ -53,6 +53,28 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
         },
         setVolumeDb(db) {
           channel.volume.rampTo(db, 0.02);
+        },
+      };
+    },
+    createClick(): ClickLike {
+      // Short woodblock-like tick: a fast-decaying square wave, higher on the
+      // first beat of the measure.
+      const channel = new Tone.Channel({ volume: 0 }).toDestination();
+      const synth = new Tone.Synth({
+        oscillator: { type: 'square' },
+        envelope: { attack: 0.001, decay: 0.045, sustain: 0, release: 0.01 },
+        volume: -12,
+      }).connect(channel);
+      return {
+        trigger(accent, time) {
+          synth.triggerAttackRelease(accent ? 1760 : 1175, 0.03, time, accent ? 1 : 0.6);
+        },
+        setVolumeDb(db) {
+          channel.volume.rampTo(db, 0.02);
+        },
+        dispose() {
+          synth.dispose();
+          channel.dispose();
         },
       };
     },

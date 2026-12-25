@@ -2,8 +2,8 @@
 // map and merges tied notes, giving millisecond times at 100 % tempo. The
 // audio transport scales these times for slower or faster rehearsal, and
 // notation reads the same timeline, so sound and highlighting share one clock.
-import { add, compare, sub, toNumber, type Rational } from '../model/rational';
-import type { Measure, Score, ScoreEvent, TempoChange } from '../model/score';
+import { add, compare, mul, rat, sub, toNumber, type Rational } from '../model/rational';
+import type { Measure, Score, ScoreEvent, TempoChange, TimeSignature } from '../model/score';
 
 export interface MeasureInstance {
   measureIndex: number;
@@ -43,6 +43,14 @@ export interface TimelineSyllable {
   endMs: number;
 }
 
+/** A metronome beat: first beat of each full measure is accented. */
+export interface TimelineBeat {
+  startMs: number;
+  accent: boolean;
+  /** Index into PlaybackTimeline.measures. */
+  instance: number;
+}
+
 export interface PlaybackTimeline {
   /** Measures in playing order, repeats expanded. */
   measures: MeasureInstance[];
@@ -52,6 +60,8 @@ export interface PlaybackTimeline {
   events: TimelineEvent[];
   /** First-verse syllables. */
   syllables: TimelineSyllable[];
+  /** Metronome beats, following time signatures, tempo changes and repeats. */
+  beats: TimelineBeat[];
   durationMs: number;
 }
 
@@ -105,6 +115,16 @@ function tempoAt(tempoMap: TempoChange[], at: Rational): number {
   return bpm;
 }
 
+/**
+ * The beat a metronome clicks in a time signature, in whole notes, and how
+ * many there are in a full measure. Compound meters (6/8, 9/8, 12/8, 6/4…)
+ * click the dotted beat; everything else clicks the lower number.
+ */
+export function beatOf(time: TimeSignature): { beat: Rational; count: number } {
+  if (time.beats > 3 && time.beats % 3 === 0 && time.beatType >= 4) return { beat: rat(3, time.beatType), count: time.beats / 3 };
+  return { beat: rat(1, time.beatType), count: time.beats };
+}
+
 /** Milliseconds for a span of whole notes at a tempo in quarter notes per minute. */
 function spanMs(whole: number, bpm: number): number {
   return (whole * 4 * 60000) / bpm;
@@ -123,6 +143,14 @@ export function buildTimeline(score: Score): PlaybackTimeline {
   const events: TimelineEvent[] = [];
   const notes: TimelineNote[] = [];
   const syllables: TimelineSyllable[] = [];
+  const beats: TimelineBeat[] = [];
+  // Time signature in force in each measure (files declare it only on change).
+  const times: TimeSignature[] = [];
+  let time: TimeSignature = { beats: 4, beatType: 4 };
+  for (const m of score.measures) {
+    if (m.timeSignature) time = m.timeSignature;
+    times[m.index] = time;
+  }
   // Open ties keyed by part, voice and sounding pitch.
   const openTies = new Map<string, TimelineNote>();
   let clockMs = 0;
@@ -158,6 +186,17 @@ export function buildTimeline(score: Score): PlaybackTimeline {
 
     clockMs = toMs(measureEnd);
     measures.push({ measureIndex: index, pass, startMs, endMs: clockMs });
+
+    // Metronome: beats from the barline in a full measure; in a short one
+    // (pickup or a split bar) beats line up with the measure's end instead,
+    // and none is accented.
+    const meter = times[index] ?? { beats: 4, beatType: 4 };
+    const { beat } = beatOf(meter);
+    const full = compare(measure.duration, rat(meter.beats, meter.beatType)) >= 0;
+    const firstAt = full ? rat(0) : sub(measure.duration, mul(beat, rat(Math.floor(toNumber(measure.duration) / toNumber(beat) + 1e-9))));
+    for (let pos = firstAt; compare(pos, measure.duration) < 0; pos = add(pos, beat)) {
+      beats.push({ startMs: toMs(add(measureStart, pos)), accent: full && toNumber(pos) === 0, instance });
+    }
 
     for (const event of eventsByMeasure.get(index) ?? []) {
       const evStart = toMs(event.start);
@@ -197,7 +236,7 @@ export function buildTimeline(score: Score): PlaybackTimeline {
   events.sort(byTime);
   syllables.sort(byTime);
   const lastEnd = Math.max(clockMs, ...notes.map((n) => n.endMs));
-  return { measures, notes, events, syllables, durationMs: lastEnd };
+  return { measures, notes, events, syllables, beats, durationMs: lastEnd };
 }
 
 /** Notes sounding at time ms (start inclusive, end exclusive). */
@@ -288,4 +327,24 @@ export function activeEventsUntil(timeline: PlaybackTimeline, ms: number): { eve
     } else fromMs = Math.max(fromMs, e.endMs);
   }
   return { events, fromMs, untilMs };
+}
+
+/**
+ * Count-in before playing from ms: one measure of clicks in the meter and
+ * tempo of the measure being started, as offsets in real seconds at this
+ * rehearsal tempo factor. Also returns its total length.
+ */
+export function countIn(timeline: PlaybackTimeline, ms: number, tempoFactor: number): { clicks: Array<{ offsetSec: number; accent: boolean }>; durationSec: number } {
+  const instance = measureInstanceAt(timeline, ms);
+  // Meter and tempo from the first full measure from here (a pickup has
+  // fewer beats than the meter counts in).
+  const firstFull = timeline.beats.find((b) => b.instance >= instance && b.accent)?.instance ?? instance;
+  const sample = timeline.beats.filter((b) => b.instance === firstFull);
+  let beatMs = 1000;
+  if (sample.length >= 2) beatMs = sample[1]!.startMs - sample[0]!.startMs;
+  else if (sample.length === 1) beatMs = (timeline.measures[firstFull]?.endMs ?? 1000) - sample[0]!.startMs;
+  const count = Math.max(sample.length, 1);
+  const beatSec = beatMs / 1000 / tempoFactor;
+  const clicks = Array.from({ length: count }, (_, i) => ({ offsetSec: i * beatSec, accent: i === 0 }));
+  return { clicks, durationSec: count * beatSec };
 }
