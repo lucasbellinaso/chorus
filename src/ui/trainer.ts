@@ -91,6 +91,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     starting: false,
     seeking: false,
   };
+  let makingPdf = false; // a PDF is being made
   let pending: RehearsalSettings | undefined = initial; // applied once the score loads
   const createBackend = options.backend ?? (async (context?: AudioContext) => (await import('../audio/tone-backend')).createToneBackend(context));
 
@@ -128,7 +129,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const voiceLabel = el('span', { id: 'voice-label', class: 'visually-hidden' });
   const voiceButtons = el('div', { class: 'chips', role: 'group', 'aria-labelledby': 'voice-label' });
   const onlyMineButton = el('button', { type: 'button', class: 'chip toggle only-mine', 'aria-pressed': 'false' });
-  voiceSection.append(voiceLabel, voiceButtons, onlyMineButton);
+  const pdfButton = el('button', { type: 'button', class: 'chip pdf-button' });
+  // Voice chips scroll sideways; the PDF button stays in view at the end.
+  const voiceScroll = el('div', { class: 'voice-scroll' });
+  voiceScroll.append(voiceButtons, onlyMineButton);
+  voiceSection.append(voiceLabel, voiceScroll, pdfButton);
 
   const notation = el('section', { class: 'panel notation' });
   const notationStatus = el('p', { class: 'hint' });
@@ -298,6 +303,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     delete onlyMineButton.dataset.icon; // text appended after the icon: rebuild next time
     onlyMineButton.setAttribute('aria-pressed', String(state.onlyMine));
     onlyMineButton.disabled = state.voice === null;
+    pdfButton.innerHTML = iconSvg('pdf');
+    pdfButton.append(el('span', {}, t('pdf.button')));
+    pdfButton.setAttribute('aria-label', t('pdf.label'));
+    pdfButton.title = t('pdf.label');
+    pdfButton.disabled = !state.xml || makingPdf;
   }
 
   function renderLayout(): void {
@@ -644,6 +654,31 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     state.seeking = false;
     seekTo(Number(seek.value));
   });
+  // PDF of the voice being rehearsed (or all), drawn on A4 pages.
+  pdfButton.addEventListener('click', async () => {
+    if (!state.xml || !state.score || makingPdf) return;
+    makingPdf = true;
+    renderVoices();
+    status.textContent = t('pdf.making');
+    try {
+      const { buildScorePdf, pdfFileName } = await import('../notation/pdf-export');
+      const partIds = state.voice ? [state.voice] : undefined;
+      const blob = await buildScorePdf({ xml: state.xml, score: state.score, partIds });
+      const url = URL.createObjectURL(blob);
+      const link = el('a', { href: url, download: pdfFileName(state.score, partIds) });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      status.textContent = '';
+    } catch (error) {
+      console.error(error);
+      status.textContent = t('pdf.error');
+    }
+    makingPdf = false;
+    renderVoices();
+  });
+
   onlyMineButton.addEventListener('click', () => {
     state.onlyMine = !state.onlyMine;
     applyPartView();
