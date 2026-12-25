@@ -54,9 +54,9 @@ function init(): void {
   const app = document.querySelector<HTMLElement>('#app');
   if (app) {
     // The header holds the score title and the ⋮ menu; the language choice,
-    // the preview notice and the licence links move into that menu so the
-    // score gets the height of the screen.
-    const extras = ['#lang-label', '#preview-banner', '#app-footer']
+    // and the preview notice move into that menu so the score gets the height
+    // of the screen; the licences are in "Sobre o Chorus".
+    const extras = ['#lang-label', '#preview-banner']
       .map((selector) => document.querySelector<HTMLElement>(selector))
       .filter((node): node is HTMLElement => node !== null);
     trainer = mountTrainer(app, {

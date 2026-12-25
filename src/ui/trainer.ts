@@ -171,7 +171,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const installItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', hidden: '' });
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
-  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras);
+  const aboutItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', 'aria-controls': 'about-sheet' });
+  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras, aboutItem);
   // On a computer the header has room: Minhas músicas and the conductor's
   // tools sit in it as buttons, and the ⋮ menu keeps the rest (styles.css
   // shows them only on a wide screen with a mouse).
@@ -284,6 +285,29 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const libraryList = el('ul', { class: 'library-list' });
   librarySheet.append(libraryHead, libraryList, libraryNote);
 
+  // Sobre o Chorus: what it is, who made it, the code, the licences.
+  const REPOSITORY = 'https://github.com/lucasbellinaso/chorus';
+  const aboutSheet = el('section', { class: 'settings-sheet about-sheet', id: 'about-sheet', hidden: '', 'aria-labelledby': 'about-title' });
+  const aboutHead = el('div', { class: 'settings-head' });
+  const aboutTitle = el('h2', { id: 'about-title' });
+  const aboutClose = el('button', { type: 'button', class: 'icon-button' });
+  aboutHead.append(aboutTitle, aboutClose);
+  const aboutBrand = el('div', { class: 'about-brand' });
+  const aboutName = el('p', { class: 'about-name' }, 'Chorus');
+  const aboutTagline = el('p', { class: 'about-tagline' });
+  aboutBrand.append(el('img', { src: './icons/chorus-192.png', alt: '', width: '72', height: '72' }), el('div', {}));
+  aboutBrand.lastElementChild!.append(aboutName, aboutTagline);
+  const aboutText = el('p');
+  const aboutAuthor = el('p', { class: 'about-author' });
+  const link = (href: string) => el('a', { href, target: '_blank', rel: 'noopener', class: 'about-link' });
+  const aboutCode = link(REPOSITORY);
+  const aboutIssue = link(`${REPOSITORY}/issues`);
+  const aboutLicense = el('p', { class: 'hint' });
+  const aboutGpl = link(`${REPOSITORY}/blob/main/LICENSE`);
+  const aboutNotices = el('a', { href: './THIRD-PARTY-NOTICES.txt', target: '_blank', rel: 'noopener', class: 'about-link' });
+  const aboutVersion = el('p', { class: 'hint about-version' });
+  aboutSheet.append(aboutHead, aboutBrand, aboutText, aboutAuthor, aboutCode, aboutIssue, aboutLicense, aboutGpl, aboutNotices, aboutVersion);
+
   // Asked when a new song opens from a link or a file: keep it on the phone?
   // It sits over the bottom of the score and does not stop playback.
   const savePrompt = el('div', { class: 'save-prompt', role: 'dialog', 'aria-live': 'polite', hidden: '' });
@@ -348,7 +372,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   splitManual.append(splitList, splitSize, splitSend);
   const splitFile = el('button', { type: 'button', class: 'button split-file' });
   splitSheet.append(splitHead, splitText, splitAuto, splitStatus, splitChoose, splitManual, splitFile);
-  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
+  root.replaceChildren(header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, aboutSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -913,6 +937,18 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     saveYes.textContent = t('library.save');
     saveNo.textContent = t('library.notNow');
     renderInstall();
+    menuItem(aboutItem, 'info', t('about.menu'));
+    aboutTitle.textContent = t('about.menu');
+    setIcon(aboutClose, 'close', t('settings.close'));
+    aboutTagline.textContent = t('app.tagline');
+    aboutText.textContent = t('about.text');
+    aboutAuthor.textContent = t('about.author', { name: 'Lucas Bellinaso' });
+    aboutCode.textContent = t('about.code');
+    aboutIssue.textContent = t('about.issue');
+    aboutLicense.textContent = t('app.footer.license');
+    aboutGpl.textContent = t('about.gpl');
+    aboutNotices.textContent = t('app.footer.notices');
+    aboutVersion.textContent = t('about.version', { version: __CHORUS_VERSION__ });
     pdfItem.disabled = !state.xml || makingPdf;
     downloadItem.disabled = !state.xml;
     shareNote.textContent = t('share.note');
@@ -1811,7 +1847,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     window.clearTimeout(installTimer);
     installTimer = window.setTimeout(() => {
       // Not over another question or sheet: try again a little later.
-      if (!savePrompt.hidden || !splitSheet.hidden || !settingsSheet.hidden || !librarySheet.hidden || !menu.hidden) {
+      if (!savePrompt.hidden || !splitSheet.hidden || !settingsSheet.hidden || !librarySheet.hidden || !aboutSheet.hidden || !menu.hidden) {
         scheduleInstallOffer(4000);
         return;
       }
@@ -2005,6 +2041,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     toggleLibrary(true);
   });
   libraryClose.addEventListener('click', () => toggleLibrary(false));
+  aboutItem.addEventListener('click', () => {
+    closeMenu();
+    settingsSheet.hidden = true;
+    librarySheet.hidden = true;
+    splitSheet.hidden = true;
+    aboutSheet.hidden = false;
+    renderTransport();
+    aboutClose.focus();
+  });
+  aboutClose.addEventListener('click', () => {
+    aboutSheet.hidden = true;
+    renderTransport();
+  });
 
   async function loadUrl(path: string, isDemo: boolean): Promise<void> {
     renderStatic();
