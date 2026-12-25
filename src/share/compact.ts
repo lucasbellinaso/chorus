@@ -325,6 +325,8 @@ function measureItem(el: Element): string {
       return direction(el);
     case 'sound':
       return `Q${sound(el)}`;
+    case 'harmony':
+      return harmony(el);
     case 'barline':
       return barline(el);
     default:
@@ -575,6 +577,97 @@ function lyric(el: Element): string {
 
 /** Lyric text also escapes the marks that join syllables. */
 const escapeLyric = (words: string) => words.replace(/[%\s\-_^;]/g, hex);
+
+// Chord symbols: "&" then the root (C, F#, Bb; "-" for none) and fields:
+// k kind (left out for major), t the kind's printed text, y/Y use-symbols,
+// b bass, d<type><value>:<alter> degrees (a add, l alter, s subtract),
+// o offset, s staff, P placement, f print-frame, ! not printed.
+const KIND_CODES: Record<string, string> = {
+  minor: 'm', dominant: '7', 'major-seventh': 'M7', 'minor-seventh': 'm7', diminished: 'd', 'diminished-seventh': 'd7',
+  'half-diminished': 'h', augmented: 'a', 'suspended-fourth': 's4', 'suspended-second': 's2', 'major-sixth': '6',
+  'minor-sixth': 'm6', 'dominant-ninth': '9', 'major-ninth': 'M9', 'minor-ninth': 'm9', power: '5', none: 'N',
+};
+const KIND_NAMES = Object.fromEntries(Object.entries(KIND_CODES).map(([k, v]) => [v, k]));
+const CHORD_ALTERS: Record<string, string> = { '0': '', '1': '#', '-1': 'b', '2': 'x', '-2': 'B' };
+const CHORD_ALTER_VALUES = Object.fromEntries(Object.entries(CHORD_ALTERS).map(([k, v]) => [v, k]));
+const DEGREE_TYPES: Record<string, string> = { add: 'a', alter: 'l', subtract: 's' };
+const DEGREE_NAMES = Object.fromEntries(Object.entries(DEGREE_TYPES).map(([k, v]) => [v, k]));
+
+function chordNote(el: Element | null, prefix: string): string {
+  if (!el) return '';
+  only(el, [], prefix);
+  let step = '';
+  let alter = '0';
+  for (const c of children(el)) {
+    only(c, [], `${prefix}/${c.localName}`);
+    if (c.localName === `${prefix}-step`) step = text(c);
+    else if (c.localName === `${prefix}-alter`) alter = String(Number(text(c)));
+    else unsupported(`${prefix}/${c.localName}`);
+  }
+  if (!/^[A-G]$/.test(step) || CHORD_ALTERS[alter] === undefined) unsupported(`${prefix} ${step}${alter}`);
+  return step + CHORD_ALTERS[alter];
+}
+
+function harmony(el: Element): string {
+  only(el, ['print-frame', 'placement', 'print-object'], 'harmony');
+  let root = '-';
+  const fields: string[] = [];
+  let kindSeen = false;
+  for (const c of children(el)) {
+    switch (c.localName) {
+      case 'root':
+        root = chordNote(c, 'root');
+        break;
+      case 'kind': {
+        only(c, ['text', 'use-symbols'], 'kind');
+        kindSeen = true;
+        const kind = text(c);
+        if (kind !== 'major') fields.push(`k${KIND_CODES[kind] ?? escapeText(kind)}`);
+        const printed = c.getAttribute('text');
+        if (printed !== null) fields.push(`t${escapeText(printed)}`);
+        const symbols = c.getAttribute('use-symbols');
+        if (symbols !== null) fields.push(symbols === 'yes' ? 'y' : 'Y');
+        break;
+      }
+      case 'bass':
+        fields.push(`b${chordNote(c, 'bass')}`);
+        break;
+      case 'degree': {
+        only(c, [], 'degree');
+        const value = text(c.querySelector(':scope > degree-value'));
+        const alter = String(Number(text(c.querySelector(':scope > degree-alter')) || '0'));
+        const type = DEGREE_TYPES[text(c.querySelector(':scope > degree-type'))];
+        for (const d of children(c)) {
+          only(d, [], `degree/${d.localName}`);
+          if (!['degree-value', 'degree-alter', 'degree-type'].includes(d.localName)) unsupported(`degree/${d.localName}`);
+        }
+        if (!INT.test(value) || !type || !/^-?\d+$/.test(alter) || children(c).length !== 3) unsupported('degree');
+        fields.push(`d${type}${value}:${alter}`);
+        break;
+      }
+      case 'offset': {
+        only(c, [], 'offset');
+        const value = Number(numberText(c, 'offset')) / ctx.scale;
+        if (!Number.isInteger(value)) unsupported('harmony offset');
+        fields.push(`o${value}`);
+        break;
+      }
+      case 'staff':
+        fields.push(`s${numberText(c, 'staff')}`);
+        break;
+      default:
+        unsupported(`harmony/${c.localName}`);
+    }
+  }
+  if (!kindSeen) unsupported('harmony without kind');
+  const placement = el.getAttribute('placement');
+  if (placement) fields.push(`P${placement === 'above' ? 'a' : placement === 'below' ? 'w' : unsupported('placement')}`);
+  const frame = el.getAttribute('print-frame');
+  if (frame) fields.push(`f${frame === 'yes' ? 'y' : 'n'}`);
+  if (el.getAttribute('print-object') === 'no') fields.push('!');
+  else if (el.getAttribute('print-object') !== null) unsupported('harmony print-object');
+  return ['&' + root, ...fields].join(',');
+}
 
 function attributes(el: Element): string {
   const fields: string[] = [];
@@ -845,9 +938,45 @@ function decodeItem(item: string): string {
   }
   if (c === '@') return decodeAttributes(item.slice(1));
   if (c === '%') return decodeDirection(item.slice(1));
+  if (c === '&') return decodeHarmony(item.slice(1));
   if (c === 'Q') return decodeSound(item.slice(1));
   if (c === '$') return decodeBarline(item.slice(1));
   return decodeNote(item);
+}
+
+function decodeChordNote(token: string, prefix: string): string {
+  const alter = CHORD_ALTER_VALUES[token.slice(1)] ?? '0';
+  return `<${prefix}><${prefix}-step>${token[0]}</${prefix}-step>${alter !== '0' ? `<${prefix}-alter>${alter}</${prefix}-alter>` : ''}</${prefix}>`;
+}
+
+function decodeHarmony(text: string): string {
+  const [root, ...fields] = text.split(',');
+  let kind = 'major';
+  let printed: string | null = null;
+  let symbols = '';
+  let bass = '';
+  const degrees: string[] = [];
+  let offset = '';
+  let staff = '';
+  const attrs: string[] = [];
+  for (const f of fields) {
+    const k = f[0];
+    const v = f.slice(1);
+    if (k === 'k') kind = KIND_NAMES[v] ?? unescapeText(v);
+    else if (k === 't') printed = unescapeText(v);
+    else if (f === 'y' || f === 'Y') symbols = ` use-symbols="${f === 'y' ? 'yes' : 'no'}"`;
+    else if (k === 'b') bass = decodeChordNote(v, 'bass');
+    else if (k === 'd') {
+      const m = /^([als])(\d+):(-?\d+)$/.exec(v)!;
+      degrees.push(`<degree><degree-value>${m[2]}</degree-value><degree-alter>${m[3]}</degree-alter><degree-type>${DEGREE_NAMES[m[1]!]}</degree-type></degree>`);
+    } else if (k === 'o') offset = `<offset>${v}</offset>`;
+    else if (k === 's') staff = `<staff>${v}</staff>`;
+    else if (k === 'P') attrs.push(` placement="${v === 'a' ? 'above' : 'below'}"`);
+    else if (k === 'f') attrs.push(` print-frame="${v === 'y' ? 'yes' : 'no'}"`);
+    else if (f === '!') attrs.push(' print-object="no"');
+  }
+  const kindXml = `<kind${printed !== null ? ` text="${xmlAttr(printed)}"` : ''}${symbols}>${xmlText(kind)}</kind>`;
+  return `<harmony${attrs.join('')}>${root && root !== '-' ? decodeChordNote(root, 'root') : ''}${kindXml}${bass}${degrees.join('')}${offset}${staff}</harmony>`;
 }
 
 function decodeSound(text: string): string {

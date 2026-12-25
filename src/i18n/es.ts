@@ -146,6 +146,7 @@ export const es: Messages = {
   'library.saved': 'Canción guardada en este dispositivo, en Mis canciones.',
   'prefs.reset': 'Restaurar valores predeterminados',
   'prefs.resetDone': 'Listo. La app ya no recuerda tu voz y ajustes para canciones nuevas.',
+  'chords.part': 'Cifrado',
   'instruments.title': 'Instrumentos',
   'instruments.hint': 'La elección se guarda con esta canción en este dispositivo.',
   'instruments.play': 'Tocar',

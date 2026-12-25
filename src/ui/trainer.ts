@@ -634,6 +634,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     try {
       const xml = transposeMusicXml(state.originalXml, target);
       const score = parseMusicXml(xml);
+      nameAddedParts(score);
       const position = state.player?.positionMs ?? restMs;
       state.player?.stop();
       state.transpose = target;
@@ -786,7 +787,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     show.disabled = !state.instrumentsOn;
     show.addEventListener('click', () => setInstrumentSetting(part.id, { show: !isShown }));
     const toggles = el('div', { class: 'instrument-toggles' });
-    toggles.append(play, show);
+    // The chord symbols' part has no staff of its own to show or hide.
+    toggles.append(...(part.generated ? [play] : [play, show]));
     row.append(head, slider, toggles);
     return row;
   }
@@ -937,6 +939,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     saveYes.textContent = t('library.save');
     saveNo.textContent = t('library.notNow');
     renderInstall();
+    if (state.score) nameAddedParts(state.score);
     menuItem(aboutItem, 'info', t('about.menu'));
     aboutTitle.textContent = t('about.menu');
     setIcon(aboutClose, 'close', t('settings.close'));
@@ -1435,12 +1438,22 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
    * the piece and the places of the parts in it, so links can be joined.
    */
   function pieceFor(partIds?: string[]): PieceInfo | undefined {
-    const parts = state.score?.parts ?? [];
+    const parts = fileParts();
     const ids = partIds ?? parts.map((p) => p.id);
     const here = ids.map((id) => parts.findIndex((p) => p.id === id)).filter((i) => i >= 0);
     if (state.piece) return { ...state.piece, parts: here.map((i) => state.piece!.parts[i] ?? i) };
     if (!partIds || here.length === parts.length) return undefined;
     return { id: pieceIdFor(state.xml ?? ''), total: parts.length, parts: here };
+  }
+
+  /** Names the parts Chorus adds in the app's language. */
+  function nameAddedParts(score: Score): void {
+    for (const part of score.parts) if (part.generated === 'chords') part.name = t('chords.part');
+  }
+
+  /** The parts written in the file, without the ones Chorus adds (Cifras). */
+  function fileParts(): Part[] {
+    return (state.score?.parts ?? []).filter((p) => !p.generated);
   }
 
   /** A part's name as the singers see it ("Contralto" for Alto). */
@@ -1475,7 +1488,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** Opens the chooser of parts for a score too long for one link. */
   function openSplit(): void {
-    const parts = state.score?.parts ?? [];
+    const parts = fileParts();
     splitTitle.textContent = t('split.title');
     splitText.textContent = t('split.working');
     setIcon(splitClose, 'close', t('settings.close'));
@@ -1551,7 +1564,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   let autoRun = 0;
   async function showAutoSplit(): Promise<void> {
     const run = ++autoRun;
-    const parts = state.score?.parts ?? [];
+    const parts = fileParts();
     const order = [...parts.filter((p) => p.kind !== 'instrument'), ...parts.filter((p) => p.kind === 'instrument')];
     const inScoreOrder = (ids: string[]) => parts.map((p) => p.id).filter((id) => ids.includes(id));
     const fits = async (ids: string[], label: string) => {
@@ -1661,6 +1674,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.player?.stop();
       seek.value = '0';
       restMs = 0;
+      nameAddedParts(score);
       state.score = score;
       state.timeline = buildTimeline(score);
       state.isDemo = info.isDemo;
