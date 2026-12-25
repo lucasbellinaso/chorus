@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { parseMusicXml } from '../src/import';
 import { describe, expect, it } from 'vitest';
 import { buildScoreLink, decodeScore, encodeScore, minifyMusicXml } from '../src/share/link';
 import { buildShareFile, isShareFile, scoreFromShareFile, shareFileName } from '../src/share/share-file';
@@ -15,8 +16,8 @@ describe('share file', () => {
     expect(html).toContain('Ave &lt;Verum&gt; &amp; &quot;Corpus&quot;');
     expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|<img/); // nothing from elsewhere
     const payload = scoreFromShareFile(html);
-    expect(payload).toMatch(/^s2\./);
-    expect(await decodeScore(`#${payload}`)).toBe(minifyMusicXml(xml));
+    expect(payload).toMatch(/^s3\./);
+    expect(parseMusicXml(await decodeScore(`#${payload}`))).toEqual(parseMusicXml(xml));
     expect(isShareFile(new TextEncoder().encode(html), 'x.bin')).toBe(true);
   });
 

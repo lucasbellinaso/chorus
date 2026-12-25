@@ -22,7 +22,7 @@ import {
 import { deviceLibrary, type SavedSong } from '../library/library';
 import { clearPreferences, loadPreferences, matchVoice, savePreferences } from './preferences';
 import { buildShareFile, isShareFile, scoreFromShareFile, shareFileName } from '../share/share-file';
-import { MAX_MESSAGE_LENGTH, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
+import { MAX_LINK_END, ONE_TAP_LINK_END, linkEnd, buildScoreLink, decodeScore, encodeScore, keepParts, hasScoreInFragment, shareMessage as buildShareMessage } from '../share/link';
 import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
 import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
@@ -1394,24 +1394,29 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     sharePanel.hidden = false;
     shareField.hidden = true;
     const link = await linkFor();
-    if (messageFor(link).length > MAX_MESSAGE_LENGTH) {
+    const end = linkEnd(messageFor(link), link);
+    const parts = state.score?.parts.length ?? 0;
+    // Too long, or long enough that Android asks "Ler mais" again and again:
+    // offer one link per voice.
+    if (end > MAX_LINK_END || (end > ONE_TAP_LINK_END && parts > 1)) {
       sharePanel.hidden = true;
-      openSplit();
+      openSplit(end <= MAX_LINK_END);
       return;
     }
     await deliver(link);
   }
 
   /** Opens the chooser of parts for a score too long for one link. */
-  function openSplit(): void {
+  function openSplit(fitsWhole = false): void {
     const parts = state.score?.parts ?? [];
-    splitTitle.textContent = t('split.title');
-    splitText.textContent = t('split.text');
+    splitTitle.textContent = t(fitsWhole ? 'split.longTitle' : 'split.title');
+    splitText.textContent = t(fitsWhole ? 'split.longText' : 'split.text');
     setIcon(splitClose, 'close', t('settings.close'));
     splitSend.textContent = t('split.send');
     splitFile.textContent = t('shareFile.split');
     // Start from the chosen voices, or every voice; instruments unticked.
-    const voices = parts.filter((p) => p.kind !== 'instrument').map((p) => p.id);
+    // A whole score that fits starts whole, so it can still go as it is.
+    const voices = parts.filter((p) => fitsWhole || p.kind !== 'instrument').map((p) => p.id);
     const start = new Set(state.voices.length ? state.voices : voices);
     splitList.replaceChildren(
       ...parts.map((part) => {
@@ -1447,10 +1452,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const label = joinNames(ids.map(partLabel));
     const link = await linkFor(ids, label);
     if (run !== splitRun) return; // a newer tick is being measured
-    const size = messageFor(link, label).length;
-    const fits = size <= MAX_MESSAGE_LENGTH;
-    splitSize.textContent = t(fits ? 'split.fits' : 'split.tooLong', { used: Math.ceil(size / 1000), max: Math.round(MAX_MESSAGE_LENGTH / 1000) });
-    splitSize.className = `split-size ${fits ? 'fits' : 'too-long'}`;
+    const size = linkEnd(messageFor(link, label), link);
+    const fits = size <= MAX_LINK_END;
+    const number = new Intl.NumberFormat(document.documentElement.lang || undefined);
+    const key = !fits ? 'split.tooLong' : size > ONE_TAP_LINK_END ? 'split.fitsLong' : 'split.fits';
+    splitSize.textContent = t(key, { used: number.format(size), max: number.format(MAX_LINK_END) });
+    splitSize.className = `split-size ${!fits ? 'too-long' : size > ONE_TAP_LINK_END ? 'long' : 'fits'}`;
     splitSend.disabled = !fits;
     splitLink = fits ? link : '';
     splitLabel = label;

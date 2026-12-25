@@ -162,6 +162,9 @@ export class NotationView {
     // OSMD reads this option at load time only, so switching layout reloads.
     this.osmd.setOptions({ renderSingleHorizontalStaffline: layout === 'flow' });
     this.container.classList.toggle('flow', layout === 'flow');
+    // A score without beams (as compact links send it): group the notes by
+    // the beat, as a printed score would.
+    this.osmd.setOptions({ autoBeam: !/<beam[\s>]/.test(xml) });
     await this.osmd.load(xml);
     this.applySpacing(layout);
     this.applyPartVisibility();
