@@ -234,3 +234,17 @@ body.has-transport-bar { padding-bottom: 120px; }
 .voice-scroll { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .voice-scroll::-webkit-scrollbar { display: none; }
 .voice-picker .pdf-button { min-height: 40px; padding: 6px 10px; }
+/* Phone held upright: voice buttons in a two-column grid with large touch
+   targets ("Todas" across the top, voices in pairs, then "Só a minha voz"
+   and PDF), no drop-down list, so they stay easy for older singers. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .voice-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .voice-scroll, .voice-picker .chips { display: contents; }
+  .voice-picker .chip, .voice-picker .pdf-button {
+    min-height: 52px; font-size: 1.1rem; padding: 8px 10px; justify-content: center; white-space: normal; text-align: center;
+  }
+  .voice-picker .chips > .chip:first-child { grid-column: 1 / -1; }
+  .voice-picker .only-mine, .voice-picker .pdf-button { font-size: 1rem; }
+}
+/* Selected voice: a check mark as well as the dark fill, not colour alone. */
+.voice-picker .chips > .chip[aria-pressed='true']::before { content: '✓ '; }
