@@ -280,3 +280,42 @@ export class FlowFollower {
   }
 }
 
+// ---- Fling: the stopped score thrown with a finger keeps sliding ----------
+
+/** Time constant of the fling's friction (s): the speed halves every 0.23 s. */
+export const FLING_TAU_SEC = 0.33;
+/** Slowest release (px/s) that throws the score; slower, it stays where let go. */
+export const FLING_MIN_SPEED = 300;
+/** Finger positions this recent (ms) give the release speed. */
+const RELEASE_WINDOW_MS = 100;
+
+/**
+ * Finger speed at release (px/s), from its recent positions: the average over
+ * the last 100 ms, or 0 when the finger had stopped before letting go.
+ */
+export function releaseSpeed(samples: ReadonlyArray<{ t: number; x: number }>, now: number): number {
+  const recent = samples.filter((s) => s.t >= now - RELEASE_WINDOW_MS);
+  if (recent.length < 2) return 0;
+  const first = recent[0]!;
+  const last = recent[recent.length - 1]!;
+  const dt = (last.t - first.t) / 1000;
+  return dt > 0 ? (last.x - first.x) / dt : 0;
+}
+
+/** Distance a fling thrown at v px/s slides under the friction: v·τ. */
+export function flingDistance(v: number, tau = FLING_TAU_SEC): number {
+  return v * tau;
+}
+
+/**
+ * How far a fling heading for total px has gone after t seconds: exponential
+ * damping, fast at first and slowing to a stop, with no overshoot.
+ */
+export function flingTravel(total: number, tSec: number, tau = FLING_TAU_SEC): number {
+  return total * (1 - Math.exp(-Math.max(0, tSec) / tau));
+}
+
+/** Whether the fling heading for total px is close enough to stop (< 0.5 px left). */
+export function flingDone(total: number, tSec: number, tau = FLING_TAU_SEC): boolean {
+  return Math.abs(total) * Math.exp(-Math.max(0, tSec) / tau) < 0.5;
+}

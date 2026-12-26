@@ -338,6 +338,12 @@ export class NotationView {
     return flowTimeAt(this.track, flowX(this.track, ms) - dx);
   }
 
+  /** The drag (px) that takes the playhead from time fromMs to time toMs. */
+  dragBetween(fromMs: number, toMs: number): number {
+    if (!this.canDrag) return 0;
+    return flowX(this.track, fromMs) - flowX(this.track, toMs);
+  }
+
   get renderMap(): RenderMap<Element> {
     return this.map;
   }
