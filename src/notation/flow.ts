@@ -135,6 +135,27 @@ export function flowX(track: Pick<FlowTrack, 'times' | 'xs'> & { slopes?: number
   return (2 * u3 - 3 * u2 + 1) * xs[lo]! + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * xs[lo + 1]! + (u3 - u2) * h * m1;
 }
 
+/**
+ * The playback time whose score x is x: flowX the other way round, for a
+ * finger that drags the score under the playhead. Clamped to the track.
+ */
+export function flowTimeAt(track: Parameters<typeof flowX>[0], x: number): number {
+  const { times, xs } = track;
+  const n = times.length;
+  if (n === 0) return 0;
+  if (x <= xs[0]!) return times[0]!;
+  if (x >= xs[n - 1]!) return times[n - 1]!;
+  // xs never decreases with time: bisect on time.
+  let lo = times[0]!;
+  let hi = times[n - 1]!;
+  for (let i = 0; i < 40 && hi - lo > 0.5; i++) {
+    const mid = (lo + hi) / 2;
+    if (flowX(track, mid) < x) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
 /** CSS translation that puts the score x for ms under a playhead at playheadX. */
 export function flowOffset(track: Parameters<typeof flowX>[0], ms: number, playheadX: number): number {
   return playheadX - flowX(track, ms);
@@ -259,28 +280,3 @@ export class FlowFollower {
   }
 }
 
-/**
- * After the paused score was dragged to look around, playing brings it back
- * to the playback position with the follower's own double-integrator loop
- * (same omega and zeta, so it settles in about a second with no overshoot),
- * in either direction, instead of a jump. offset is how far the score sits
- * from where it belongs (px), v its speed (px/s); returns both after dtSec.
- */
-export function returnStep(offset: number, v: number, dtSec: number, settings: FollowerSettings = DEFAULT_FOLLOWER): { offset: number; v: number } {
-  if (!(dtSec > 0)) return { offset, v };
-  const dt = Math.min(dtSec, 0.1); // a stalled frame does not fling it
-  const kp = settings.omega * settings.omega;
-  const kd = 2 * settings.zeta * settings.omega;
-  const steps = Math.max(1, Math.ceil(dt / 0.004));
-  const h = dt / steps;
-  let x = offset;
-  let speed = v;
-  for (let i = 0; i < steps; i++) {
-    let a = -kp * x - kd * speed;
-    a = Math.max(-settings.maxAccel, Math.min(settings.maxAccel, a));
-    speed += a * h;
-    x += speed * h;
-  }
-  if (Math.abs(x) < 0.5 && Math.abs(speed) < 5) return { offset: 0, v: 0 };
-  return { offset: x, v: speed };
-}

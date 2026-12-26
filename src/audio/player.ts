@@ -14,6 +14,8 @@ export const MIN_TEMPO = 0.25;
 export const MAX_TEMPO = 2;
 /** A note counts as held across a start or jump when this much of it lies on each side. */
 const HELD_MIN_MS = 100;
+/** How long after play the start position is held while the clock catches up (s). */
+const START_HOLD_SEC = 0.5;
 
 /** The part of Tone.js's Transport the player uses (also implemented by test fakes). */
 export interface TransportLike {
@@ -157,6 +159,8 @@ export class Player {
   private tempo = 1;
   private loopRange: LoopRange | null = null;
   private endListeners = new Set<() => void>();
+  /** Position playback started from, held until the sound from it is heard. */
+  private startFloor: { ms: number; until: number } | null = null;
   /** Last position reported while playing, to hide tiny backward wobbles. */
   private lastHeardMs = -1;
   private metronome: MetronomeSettings = { ...DEFAULT_METRONOME };
@@ -240,6 +244,7 @@ export class Player {
     if (!this.loopRange && this.positionMs >= this.timeline.durationMs) t.ticks = 0;
     this.primeDynamics(this.positionMs);
     this.backend.unmute?.(this.backend.currentTime());
+    this.startFloor = { ms: this.positionMs, until: this.backend.currentTime() + START_HOLD_SEC };
     this.resumeHeldAt(this.positionMs);
     // The music starts at once; the metronome clicks only when it is on.
     t.start();
@@ -276,6 +281,7 @@ export class Player {
   }
 
   private silence(halt: (now: number) => void): void {
+    this.startFloor = null;
     const now = this.backend.currentTime();
     halt(now);
     this.backend.mute?.(now);
@@ -302,7 +308,11 @@ export class Player {
       return ticksToMs(t.ticks);
     }
     const heard = this.backend.heardTime?.() ?? this.backend.currentTime() - this.backend.outputLatency();
-    const ms = Math.max(0, ticksToMs(t.getTicksAtTime(heard)));
+    let ms = Math.max(0, ticksToMs(t.getTicksAtTime(heard)));
+    // Just after play, the time being heard is still before the start, where
+    // the clock reads the old position (often 0): hold the start position
+    // instead of flashing back.
+    if (this.startFloor && heard < this.startFloor.until) ms = Math.max(ms, this.startFloor.ms);
     // Clock estimates can step back by a few ms; a real jump back (loop,
     // seek) is far larger.
     if (ms < this.lastHeardMs && this.lastHeardMs - ms < 80) return this.lastHeardMs;
@@ -314,6 +324,7 @@ export class Player {
     const clamped = Math.min(Math.max(0, ms), this.durationMs);
     this.releaseAll();
     this.lastHeardMs = -1;
+    this.startFloor = null;
     this.backend.transport.ticks = msToTicks(clamped);
     this.resumeHeldAt(clamped);
   }

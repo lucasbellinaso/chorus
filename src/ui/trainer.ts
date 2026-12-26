@@ -1257,7 +1257,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function seekTo(ms: number): void {
-    state.view?.resetPan();
     restMs = ms;
     seek.value = String(Math.round(ms));
     state.player?.seek(ms);
@@ -1463,12 +1462,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   // With the music stopped, a finger (or the mouse) drags the score sideways
-  // to look ahead or back. It only looks: the playback position stays, and
-  // play (or any jump) brings the score back to it.
+  // under the fixed green bar, and the position moves with it: play starts
+  // from the measure under the bar.
   let drag: { id: number; x: number; y: number; moved: boolean } | null = null;
   let justDragged = false;
   sheet.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || state.player?.playing || !state.view?.canPan) return;
+    if (!event.isPrimary || state.player?.playing || !state.view?.canDrag) return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
   });
   sheet.addEventListener('pointermove', (event) => {
@@ -1481,7 +1480,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       sheet.setPointerCapture?.(event.pointerId);
     }
     drag.x = event.clientX;
-    state.view?.panBy(dx);
+    if (state.view) seekTo(state.view.timeAfterDrag(currentMs(), dx));
     event.preventDefault();
   });
   const endDrag = (event: PointerEvent) => {
