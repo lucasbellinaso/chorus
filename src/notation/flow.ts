@@ -258,3 +258,29 @@ export class FlowFollower {
     return this.x;
   }
 }
+
+/**
+ * After the paused score was dragged to look around, playing brings it back
+ * to the playback position with the follower's own double-integrator loop
+ * (same omega and zeta, so it settles in about a second with no overshoot),
+ * in either direction, instead of a jump. offset is how far the score sits
+ * from where it belongs (px), v its speed (px/s); returns both after dtSec.
+ */
+export function returnStep(offset: number, v: number, dtSec: number, settings: FollowerSettings = DEFAULT_FOLLOWER): { offset: number; v: number } {
+  if (!(dtSec > 0)) return { offset, v };
+  const dt = Math.min(dtSec, 0.1); // a stalled frame does not fling it
+  const kp = settings.omega * settings.omega;
+  const kd = 2 * settings.zeta * settings.omega;
+  const steps = Math.max(1, Math.ceil(dt / 0.004));
+  const h = dt / steps;
+  let x = offset;
+  let speed = v;
+  for (let i = 0; i < steps; i++) {
+    let a = -kp * x - kd * speed;
+    a = Math.max(-settings.maxAccel, Math.min(settings.maxAccel, a));
+    speed += a * h;
+    x += speed * h;
+  }
+  if (Math.abs(x) < 0.5 && Math.abs(speed) < 5) return { offset: 0, v: 0 };
+  return { offset: x, v: speed };
+}
