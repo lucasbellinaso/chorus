@@ -38,6 +38,8 @@ import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalS
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
 /** Longest wait for the recorded sounds before playing with synthesized ones. */
 const SOUND_TIMEOUT_MS = 15000;
+/** How far a finger moves sideways before it drags the score instead of tapping. */
+const DRAG_START_PX = 10;
 
 interface State {
   score?: Score;
@@ -1255,6 +1257,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function seekTo(ms: number): void {
+    state.view?.resetPan();
     restMs = ms;
     seek.value = String(Math.round(ms));
     state.player?.seek(ms);
@@ -1459,7 +1462,42 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   });
 
+  // With the music stopped, a finger (or the mouse) drags the score sideways
+  // to look ahead or back. It only looks: the playback position stays, and
+  // play (or any jump) brings the score back to it.
+  let drag: { id: number; x: number; y: number; moved: boolean } | null = null;
+  let justDragged = false;
+  sheet.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || state.player?.playing || !state.view?.canPan) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+  });
+  sheet.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const dx = event.clientX - drag.x;
+    if (!drag.moved) {
+      // A sideways move, not a tap or a vertical scroll.
+      if (Math.abs(dx) < DRAG_START_PX || Math.abs(dx) < Math.abs(event.clientY - drag.y)) return;
+      drag.moved = true;
+      sheet.setPointerCapture?.(event.pointerId);
+    }
+    drag.x = event.clientX;
+    state.view?.panBy(dx);
+    event.preventDefault();
+  });
+  const endDrag = (event: PointerEvent) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    // The click that follows the release must not jump to a note.
+    if (drag.moved) {
+      justDragged = true;
+      window.setTimeout(() => (justDragged = false), 0);
+    }
+    drag = null;
+  };
+  sheet.addEventListener('pointerup', endDrag);
+  sheet.addEventListener('pointercancel', endDrag);
+
   sheet.addEventListener('click', (event) => {
+    if (justDragged) return;
     const id = state.view?.eventAt(event.target);
     if (!id || !state.timeline) return;
     const ms = eventStartMs(state.timeline, id);
