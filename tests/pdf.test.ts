@@ -18,9 +18,10 @@ describe('PDF export', () => {
   });
 
   it('draws the music at a size for reading, and no subtitle that repeats the title', () => {
-    // OSMD draws a staff about 10.6 mm tall at zoom 1 on A4: 0.7 gives about 7.4 mm.
-    expect(10.6 * PDF_ZOOM).toBeGreaterThan(7);
-    expect(10.6 * PDF_ZOOM).toBeLessThan(8);
+    // OSMD draws a staff 40 px tall at zoom 1 on an A4 page 794 px wide.
+    const staffMm = (40 * PDF_ZOOM * 210) / 794;
+    expect(staffMm).toBeGreaterThanOrEqual(6.5);
+    expect(staffMm).toBeLessThanOrEqual(7);
     expect(showSubtitle('<work><work-title>Baba Yetu</work-title></work><movement-title>Baba Yetu</movement-title>')).toBe(false);
     expect(showSubtitle('<work><work-title>Missa</work-title></work><movement-title>Kyrie</movement-title>')).toBe(true);
     expect(showSubtitle('<work><work-title>Missa</work-title></work>')).toBe(false);
