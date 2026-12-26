@@ -27,6 +27,7 @@
   "dependencies": {
     "jspdf": "^4.2.1",
     "opensheetmusicdisplay": "^3.0.0",
+    "qrcode-generator": "^2.0.4",
     "svg2pdf.js": "^2.10.0",
     "tone": "^15.1.22",
     "webmscore": "^1.2.1"

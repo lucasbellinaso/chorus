@@ -807,8 +807,8 @@ or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 
 ----------------------------------------------------------------------
-PDF export (loaded only when someone downloads a PDF)
-jsPDF 4.2.1, svg2pdf.js 2.10.0 and the packages they include:
+PDF export and QR code sheet (loaded only when someone makes one)
+jsPDF 4.2.1, svg2pdf.js 2.10.0, qrcode-generator 2.0.4 and the packages they include:
 fflate 0.8.4, fast-png 6.4.0, iobuffer 5.4.0, pako 1.0.11,
 @babel/runtime 7.29.20, cssesc 3.0.0, svgpath 2.7.3, specificity 0.4.1
 ----------------------------------------------------------------------
@@ -823,6 +823,7 @@ pako: Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
 cssesc: Copyright Mathias Bynens <https://mathiasbynens.be/>
 svgpath: Copyright (C) 2013-2015 by Vitaly Puzrin
 specificity: Copyright (c) 2016 Keegan Street and others
+qrcode-generator: Copyright (c) 2009 Kazuhiko Arase (the word "QR Code" is a registered trademark of DENSO WAVE INCORPORATED)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
