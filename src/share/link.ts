@@ -107,18 +107,99 @@ export function fromLinkBase64(text: string): Uint8Array {
 
 /**
  * The score with only some of its parts (by MusicXML part id), for a link
- * that would be too long with all of them.
+ * that would be too long with all of them. Tempo marks that only the parts
+ * left out carried (a piano part often holds them) are copied into the
+ * first part kept, at the same place, so the piece keeps its tempo.
  */
 export function keepParts(xml: string, partIds: readonly string[]): string {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length > 0) throw new ImportError('not-xml');
   const keep = new Set(partIds);
-  for (const el of [...Array.from(doc.getElementsByTagName('score-part')), ...Array.from(doc.getElementsByTagName('part'))]) {
+  const allParts = Array.from(doc.getElementsByTagName('part'));
+  const kept = allParts.filter((el) => keep.has(el.getAttribute('id') ?? ''));
+  const dropped = allParts.filter((el) => !keep.has(el.getAttribute('id') ?? ''));
+  if (kept.length > 0 && dropped.length > 0) carryTempos(doc, kept, dropped);
+  for (const el of [...Array.from(doc.getElementsByTagName('score-part')), ...allParts]) {
     if (!keep.has(el.getAttribute('id') ?? '')) el.parentNode?.removeChild(el);
   }
   // Brackets and braces that no longer group anything would point at missing parts.
   for (const group of Array.from(doc.getElementsByTagName('part-group'))) group.parentNode?.removeChild(group);
   return new XMLSerializer().serializeToString(doc);
+}
+
+/** Tempo marks of a part, per measure: where (in whole notes) and how fast. */
+function tempoMarks(part: Element): Array<Array<{ at: number; bpm: string }>> {
+  let divisions = 1;
+  return Array.from(part.children)
+    .filter((m) => m.localName === 'measure')
+    .map((measure) => {
+      const marks: Array<{ at: number; bpm: string }> = [];
+      let cursor = 0;
+      for (const el of Array.from(measure.children)) {
+        const duration = Number(el.querySelector(':scope > duration')?.textContent ?? 0) || 0;
+        if (el.localName === 'attributes') divisions = Number(el.querySelector(':scope > divisions')?.textContent ?? divisions) || divisions;
+        else if (el.localName === 'note') {
+          if (!el.querySelector(':scope > chord') && !el.querySelector(':scope > grace')) cursor += duration;
+        } else if (el.localName === 'backup') cursor = Math.max(0, cursor - duration);
+        else if (el.localName === 'forward') cursor += duration;
+        else if (el.localName === 'sound' || el.localName === 'direction') {
+          const sound = el.localName === 'sound' ? el : el.querySelector(':scope > sound');
+          const bpm = sound?.getAttribute('tempo');
+          const offset = el.localName === 'direction' ? Number(el.querySelector(':scope > offset')?.textContent ?? 0) || 0 : 0;
+          if (bpm && Number(bpm) > 0) marks.push({ at: Math.max(0, cursor + offset) / (divisions * 4), bpm });
+        }
+      }
+      return marks;
+    });
+}
+
+/** Divisions in force at the start of each measure of a part. */
+function divisionsPerMeasure(part: Element): number[] {
+  let divisions = 1;
+  return Array.from(part.children)
+    .filter((m) => m.localName === 'measure')
+    .map((measure) => {
+      const first = measure.querySelector(':scope > attributes > divisions');
+      if (first) divisions = Number(first.textContent) || divisions;
+      return divisions;
+    });
+}
+
+function carryTempos(doc: Document, kept: Element[], dropped: Element[]): void {
+  const have = kept.map(tempoMarks);
+  const target = kept[0]!;
+  const measures = Array.from(target.children).filter((m) => m.localName === 'measure');
+  const divisions = divisionsPerMeasure(target);
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  dropped.map(tempoMarks).forEach((partMarks) =>
+    partMarks.forEach((marks, index) => {
+      const measure = measures[index];
+      if (!measure) return;
+      for (const mark of marks) {
+        if (have.some((part) => part[index]?.some((m) => same(m.at, mark.at)))) continue;
+        const divs = Math.round(mark.at * (divisions[index] ?? 1) * 4);
+        const sound = doc.createElement('sound');
+        sound.setAttribute('tempo', mark.bpm);
+        const nodes: Element[] = [sound];
+        if (divs > 0) {
+          const move = (name: string) => {
+            const el = doc.createElement(name);
+            const duration = doc.createElement('duration');
+            duration.textContent = String(divs);
+            el.append(duration);
+            return el;
+          };
+          nodes.unshift(move('forward'));
+          nodes.push(move('backup'));
+        }
+        // After the measure's opening attributes and print settings.
+        let before: Element | null = measure.firstElementChild;
+        while (before && (before.localName === 'attributes' || before.localName === 'print')) before = before.nextElementSibling;
+        for (const node of nodes) measure.insertBefore(node, before);
+        have[0]![index] = [...(have[0]![index] ?? []), mark];
+      }
+    }),
+  );
 }
 
 /** The id links of one piece share: a hash of the whole score as sent. */

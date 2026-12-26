@@ -136,8 +136,14 @@ export interface LoopRange {
   endMs: number;
 }
 
+/**
+ * Transport ticks for a timeline time, rounded up: a jump to a measure's
+ * start must not land a fraction of a millisecond before it, or the
+ * position would still read as the measure before (and "next measure"
+ * would stay where it is). Notes are scheduled with the same rounding.
+ */
 export function msToTicks(ms: number): number {
-  return Math.round((ms / 1000) * PPQ);
+  return Math.max(0, Math.ceil((ms / 1000) * PPQ - 1e-6));
 }
 
 export function ticksToMs(ticks: number): number {

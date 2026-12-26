@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
+import { buildTimeline } from '../src/timeline/timeline';
 import { toLinkBase64, fromLinkBase64, MAX_LINK_END, MAX_LINK_LENGTH, linkEnd, buildScoreLink, keepParts, shareMessage, titleSlug, decodeScore, encodeScore, hasScoreInFragment, joinParts, minifyMusicXml, pieceIdFor } from '../src/share/link';
 
 const satb = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
@@ -109,6 +110,29 @@ describe('links for long scores', () => {
   it('names the parts of a partial link after the title', () => {
     expect(shareMessage('Ave Verum', 'Mozart', 'https://x/#s1.Q', 'Ensaie', 'Soprano e Contralto')).toBe('*Ave Verum* — Soprano e Contralto\nhttps://x/#s1.Q\nMozart · Ensaie');
     expect(shareMessage('Ave Verum', '', 'L', 'Ensaie')).toBe('*Ave Verum*\nL\nEnsaie');
+  });
+});
+
+describe('links with only some parts', () => {
+  const full = readFileSync('tests/fixtures/satb-piano-violin.musicxml', 'utf8');
+  // The rit. in the middle of measure 3 instead of at its start.
+  const midRit = full.replace(
+    /(<measure number="3">\n)(<direction placement="above"><direction-type><words>rit\.<\/words><\/direction-type><sound tempo="60"\/><\/direction>\n)(<note>.*?<\/note>\n)/,
+    '$1$3$2',
+  );
+  const tempos = (xml: string) => parseMusicXml(xml).tempoMap.map((t) => `${t.at.n}/${t.at.d}@${t.bpm}`);
+
+  it('keep the tempo marks that only the parts left out carried', async () => {
+    for (const xml of [full, midRit]) {
+      const piano = keepParts(xml, ['PPNO']);
+      expect(tempos(piano)).toEqual(tempos(xml));
+      expect(buildTimeline(parseMusicXml(piano)).durationMs).toBeCloseTo(buildTimeline(parseMusicXml(xml)).durationMs, 3);
+      const link = await encodeScore(piano, { id: 'x', total: 6, parts: [5] });
+      expect(tempos((await decodeScore('#' + link)).xml)).toEqual(tempos(xml));
+    }
+    expect(tempos(midRit)).toContain('5/2@60');
+    // Parts that already carry them get no second copy.
+    expect(keepParts(full, ['PS', 'PPNO']).match(/tempo="72"/g)).toHaveLength(1);
   });
 });
 

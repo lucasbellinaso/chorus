@@ -8,6 +8,7 @@ import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBa
 import { prefetchSamples, sampleFilesFor } from '../audio/samples';
 import { LoadingTracker, loadingBar, type LoadingTask } from './loading-bar';
 import { retryImport } from './retry-import';
+import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
@@ -293,7 +294,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const resetPrefs = el('button', { type: 'button', class: 'button reset-prefs' });
   const resetPrefsNote = el('p', { class: 'hint', 'aria-live': 'polite' });
   mixer.append(resetPrefs, resetPrefsNote);
-  settingsSheet.append(settingsHead, practice, mixer);
+  // Sobre esta partitura: who wrote it, its rights, and the long notes
+  // written on the staff that the drawn score leaves out (score-notes.ts).
+  const scoreInfo = el('div', { class: 'score-info', hidden: '' });
+  const scoreInfoTitle = el('h3');
+  const scoreInfoList = el('div', { class: 'score-info-list' });
+  scoreInfo.append(scoreInfoTitle, scoreInfoList);
+  settingsSheet.append(settingsHead, practice, mixer, scoreInfo);
 
   // Minhas músicas: a sheet like the settings, one big row per song.
   const librarySheet = el('section', { class: 'settings-sheet library-sheet', id: 'library-sheet', hidden: '', 'aria-labelledby': 'library-title' });
@@ -934,10 +941,28 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
 
+  let notesFor: { xml: string | undefined; notes: string[] } = { xml: undefined, notes: [] };
+  function renderScoreInfo(): void {
+    const score = state.score;
+    const lines: Array<[string, string]> = [];
+    if (score?.composer) lines.push([t('scoreInfo.composer'), score.composer]);
+    if (score?.rights) lines.push([t('scoreInfo.rights'), score.rights]);
+    if (notesFor.xml !== state.xml) notesFor = { xml: state.xml, notes: state.xml ? scoreNotes(state.xml) : [] };
+    for (const note of notesFor.notes) lines.push([t('scoreInfo.note'), note]);
+    scoreInfo.hidden = lines.length === 0;
+    scoreInfoTitle.textContent = t('scoreInfo.title');
+    scoreInfoList.replaceChildren(...lines.map(([label, text]) => {
+      const row = el('p');
+      row.append(el('strong', {}, `${label}: `), document.createTextNode(text));
+      return row;
+    }));
+  }
+
   function renderStatic(): void {
     shownPosition = shownMeasure = ''; // texts may be in a new language
     title.textContent = state.score?.title || (state.score ? '' : t('score.loading'));
     menuScoreTitle.textContent = state.score?.title ?? '';
+    renderScoreInfo();
     menuScore.hidden = !state.score;
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
     notice.textContent = state.isDemo ? t('score.demoNotice') : state.fromLink ? t('share.fromLink') : '';
@@ -1232,7 +1257,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     try {
       const { buildScorePdf, pdfFileName } = await import('../notation/pdf-export');
       const partIds = shownParts(true) ?? undefined;
-      const blob = await buildScorePdf({ xml: state.xml, score: state.score, partIds });
+      const blob = await buildScorePdf({ xml: withoutScoreNotes(state.xml), score: state.score, partIds });
       const url = URL.createObjectURL(blob);
       const link = el('a', { href: url, download: pdfFileName(state.score, partIds) });
       document.body.append(link);
@@ -1874,7 +1899,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         state.view.setFollowerSettings(followerFromQuery(options.search));
       }
       fitSheet();
-      await state.view.load(xml, score, state.layout, state.timeline);
+      await state.view.load(withoutScoreNotes(xml), score, state.layout, state.timeline);
       state.view.emphasizePart(emphasized());
       state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
       state.view.showOnlyPart(shownParts());
