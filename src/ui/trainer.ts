@@ -1457,7 +1457,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
           pages.push({ heading: label, link: await linkFor(ids, label, heading) });
         }
       }
-      const blob = buildQrSheet({ title: state.score.title, composer: state.score.composer ?? '', pages, caption: t('qr.caption'), joinHint: t('qr.join', { count: pages.length }) });
+      const blob = buildQrSheet({ title: state.score.title, composer: state.score.composer ?? '', pages, caption: t('qr.caption'), joinHint: t('qr.join', { count: pages.length }), site: `${location.host}${location.pathname}`.replace(/\/(index\.html)?$/, '') });
       const url = URL.createObjectURL(blob);
       const link = el('a', { href: url, download: qrFileName(state.score.title, 'QR code') });
       document.body.append(link);
