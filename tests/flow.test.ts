@@ -255,3 +255,19 @@ describe('throwing the score', () => {
     expect(flingDone(total, 3)).toBe(true);
   });
 });
+
+describe('letting go of the held music', () => {
+  it('eases from the release speed back to the normal speed, like a record', async () => {
+    const { spinUpAt, spinUpDone } = await import('../src/notation/flow');
+    // Let go while still: starts at speed 0 and gets back to normal.
+    expect(spinUpAt(1000, 0, 1000, 0)).toBe(1000);
+    const early = spinUpAt(1000, 0, 1000, 0.05) - spinUpAt(1000, 0, 1000, 0);
+    const late = spinUpAt(1000, 0, 1000, 3.05) - spinUpAt(1000, 0, 1000, 3);
+    expect(early).toBeLessThan(20);
+    expect(late).toBeCloseTo(50, 0);
+    // Thrown forward at 4x: goes faster first, then normal.
+    expect(spinUpAt(0, 4000, 1000, 0.05)).toBeGreaterThan(150);
+    expect(spinUpDone(4000, 1000, 0.3)).toBe(false);
+    expect(spinUpDone(4000, 1000, 3)).toBe(true);
+  });
+});

@@ -117,6 +117,8 @@ export class NotationView {
   private lastOffset = Number.NaN;
   /** Offset for the playback position, before any look-around drag. */
   private baseOffset = Number.NaN;
+  /** Reference x of the last frame, for the speed the score moves at while paused. */
+  private lastXr = Number.NaN;
   private onlyParts: Set<string> | null = null;
   private loopMarks: { from: number; to: number } | null = null;
   /** The moving drawing and the box width, cached so a frame reads no layout. */
@@ -307,7 +309,10 @@ export class NotationView {
     const speed = flowSpeed(this.track, ms); // px per score ms
     let x = xr;
     if (rate > 0) x = this.follower.step(xr, speed * rate * 1000, dt);
-    else this.follower.reset(xr);
+    // Paused, it sits on the reference, keeping the speed the score moves at
+    // on screen (a drag or a slide), so playing on from there does not slow.
+    else this.follower.reset(xr, dt > 0 && dt < 0.1 && Number.isFinite(this.lastXr) ? (xr - this.lastXr) / dt : 0);
+    this.lastXr = xr;
     this.trackingError.px = x - xr;
     this.trackingError.ms = speed > 0 ? (x - xr) / speed : 0;
     // Notes already played look lighter through a fixed veil left of the

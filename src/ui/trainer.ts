@@ -34,7 +34,7 @@ import { type InstallPromptEvent, installSnoozed, isInstalled, snoozeInstall } f
 import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
 import { readMoreArt } from './read-more-art';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
-import { FLING_MIN_SPEED, flingDistance, flingDone, flingTravel, releaseSpeed } from '../notation/flow';
+import { FLING_MIN_SPEED, flingDistance, flingDone, flingTravel, releaseSpeed, spinUpAt, spinUpDone } from '../notation/flow';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
 /** Longest wait for the recorded sounds before playing with synthesized ones. */
@@ -1230,9 +1230,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     await startOrPause();
   }
 
-  async function startOrPause(): Promise<void> {
+  /** Plays or pauses; movingAt: see Player.play (music let go while moving). */
+  async function startOrPause(movingAt = 0): Promise<void> {
     if (!state.timeline || state.starting) return;
     stopFling();
+    resumeAfterDrag = false;
     try {
       if (state.player?.playing) {
         state.player.pause();
@@ -1243,7 +1245,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         state.starting = true;
         renderTransport();
         const player = await ensurePlayer(context);
-        await player.play();
+        await player.play(movingAt);
         state.starting = false;
         status.textContent = '';
         bringScoreIntoView();
@@ -1259,7 +1261,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function seekTo(ms: number): void {
-    stopFling();
+    // A jump (buttons, a note) during a slide stops it, and the music held
+    // for the drag goes on from there.
+    if (stopFling()) resumeIfPending();
     setPosition(ms);
   }
 
@@ -1288,7 +1292,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   prevButton.addEventListener('click', () => step(-1));
   nextButton.addEventListener('click', () => step(1));
   seek.addEventListener('pointerdown', () => {
-    stopFling();
+    if (stopFling()) resumeIfPending();
     state.seeking = true;
   });
   seek.addEventListener('input', () => {
@@ -1472,19 +1476,42 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   });
 
-  // With the music stopped, a finger (or the mouse) drags the score sideways
-  // under the fixed green bar, and the position moves with it: play starts
-  // from the measure under the bar. Thrown fast, the score keeps sliding and
-  // slows down (inertia with damping), stopping wherever the friction ends.
-  let drag: { id: number; x: number; y: number; moved: boolean; samples: Array<{ t: number; x: number }> } | null = null;
+  // A finger (or the mouse) drags the score sideways under the fixed green
+  // bar, and the position moves with it, like the slider below. Thrown fast,
+  // the stopped score keeps sliding and slows down (inertia with damping),
+  // stopping wherever the friction ends. While the music plays, the drag
+  // takes hold of it like a DJ's record: going forward plays the notes passed
+  // (short, softer when fast), going back is silent; let go, the music eases
+  // back to its normal speed from the release speed and plays on (thrown
+  // back, it slides back silently and plays on from where it stops). The scrolling follower starts from that point, with no jump.
+  let drag: { id: number; x: number; y: number; moved: boolean; samples: Array<{ t: number; x: number }>; times: Array<{ t: number; x: number }> } | null = null;
   let justDragged = false;
   let fling: number | null = null; // animation frame of a sliding score
+  let resumeAfterDrag = false; // the music is held by the finger and plays on after it
+  let scrubAt = 0; // real time of the last scrub step (ms)
+
+  function resumeIfPending(movingAt = 0): void {
+    if (!resumeAfterDrag) return;
+    resumeAfterDrag = false;
+    if (!state.player?.playing) void startOrPause(movingAt);
+  }
 
   function stopFling(): boolean {
     if (fling === null) return false;
     cancelAnimationFrame(fling);
     fling = null;
     return true;
+  }
+
+  /** Moves the held music to ms, playing the notes passed going forward. */
+  function scrubTo(ms: number, now = performance.now()): void {
+    const from = currentMs();
+    setPosition(ms);
+    const to = currentMs();
+    const dt = Math.max(1, now - scrubAt);
+    scrubAt = now;
+    const normal = state.player?.tempoFactor ?? 1;
+    state.player?.scrub(from, to, (to - from) / dt / normal);
   }
 
   function startFling(speed: number): void {
@@ -1500,18 +1527,48 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const done = flingDone(total, t);
       fling = done ? null : requestAnimationFrame(step);
       setPosition(done ? target : view.timeAfterDrag(fromMs, flingTravel(total, t)));
+      if (done) resumeIfPending();
+    };
+    fling = requestAnimationFrame(step);
+  }
+
+  /** The held music let go at release (ms of score per second): eases back to normal, then plays. */
+  function startSpinUp(release: number): void {
+    const duration = state.timeline?.durationMs ?? 0;
+    const normal = 1000 * (state.player?.tempoFactor ?? 1);
+    const fromMs = currentMs();
+    const begin = performance.now();
+    scrubAt = begin;
+    const step = (now: number) => {
+      const t = (now - begin) / 1000;
+      const ms = Math.min(duration, Math.max(0, spinUpAt(fromMs, release, normal, t)));
+      scrubTo(ms, now);
+      if (ms >= duration) {
+        // Ran off the end: the piece is over, nothing to play on.
+        fling = null;
+        resumeAfterDrag = false;
+        renderTransport();
+        return;
+      }
+      if (spinUpDone(release, normal, t)) {
+        fling = null;
+        resumeIfPending(normal);
+        return;
+      }
+      fling = requestAnimationFrame(step);
     };
     fling = requestAnimationFrame(step);
   }
 
   sheet.addEventListener('pointerdown', (event) => {
-    // A touch on a sliding score stops it there, and is not a tap on a note.
+    // A touch on a sliding score stops it there (and holds the music, if it
+    // was easing back), and is not a tap on a note.
     if (stopFling()) {
       justDragged = true;
       window.setTimeout(() => (justDragged = false), 400);
     }
-    if (!event.isPrimary || state.player?.playing || !state.view?.canDrag) return;
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, samples: [{ t: event.timeStamp, x: event.clientX }] };
+    if (!event.isPrimary || !state.view?.canDrag) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, samples: [{ t: event.timeStamp, x: event.clientX }], times: [{ t: event.timeStamp, x: currentMs() }] };
   });
   sheet.addEventListener('pointermove', (event) => {
     if (!drag || event.pointerId !== drag.id) return;
@@ -1521,20 +1578,45 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       if (Math.abs(dx) < DRAG_START_PX || Math.abs(dx) < Math.abs(event.clientY - drag.y)) return;
       drag.moved = true;
       sheet.setPointerCapture?.(event.pointerId);
+      if (state.player?.playing) {
+        // The finger takes hold of the music. The sound that keeps the phone
+        // audible stays on, so it can play on after without a tap.
+        state.player.pause();
+        resumeAfterDrag = true;
+        scrubAt = performance.now();
+        renderTransport();
+      }
     }
     drag.x = event.clientX;
+    const target = state.view ? state.view.timeAfterDrag(currentMs(), dx) : currentMs();
+    if (resumeAfterDrag) scrubTo(target);
+    else seekTo(target);
     drag.samples.push({ t: event.timeStamp, x: event.clientX });
+    drag.times.push({ t: event.timeStamp, x: currentMs() });
     if (drag.samples.length > 20) drag.samples.shift();
-    if (state.view) seekTo(state.view.timeAfterDrag(currentMs(), dx));
+    if (drag.times.length > 20) drag.times.shift();
     event.preventDefault();
   });
   const endDrag = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.id) return;
+    const released = event.type === 'pointerup';
     // The click that follows the release must not jump to a note.
     if (drag.moved) {
       justDragged = true;
       window.setTimeout(() => (justDragged = false), 0);
-      const speed = event.type === 'pointerup' ? releaseSpeed(drag.samples, event.timeStamp) : 0;
+    }
+    if (resumeAfterDrag) {
+      // Let go of the held music, at its speed at release (ms of score per s).
+      const speed = drag.moved && released ? releaseSpeed(drag.times, event.timeStamp) : 0;
+      if (speed >= 0) startSpinUp(speed);
+      else {
+        // Thrown back: it slides back silently, then plays on from there.
+        const px = releaseSpeed(drag.samples, event.timeStamp);
+        if (Math.abs(px) >= FLING_MIN_SPEED) startFling(px);
+        else resumeIfPending();
+      }
+    } else if (drag.moved) {
+      const speed = released ? releaseSpeed(drag.samples, event.timeStamp) : 0;
       if (Math.abs(speed) >= FLING_MIN_SPEED) startFling(speed);
     }
     drag = null;
