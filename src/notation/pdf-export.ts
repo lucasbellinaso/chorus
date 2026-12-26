@@ -8,12 +8,11 @@ const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
 const PAGE_WIDTH_PX = 794; // A4 width at 96 px per inch
 /**
- * Size of the music on the page. At OSMD's own size a staff is about 10.6 mm
- * tall on A4, so a page held two or three systems. At 0.7 it is about
- * 7.4 mm, still a little larger than most printed choral scores (6 to 7 mm),
- * so it stays easy to read for older singers.
+ * Size of the music on the page. OSMD draws a staff 4 units of 10 px tall,
+ * which on an A4 page 794 px wide is 40 × 210 / 794 = 10.6 mm. At 0.63 it is
+ * about 6.7 mm, the usual size of printed choral scores (6.5 to 7 mm).
  */
-export const PDF_ZOOM = 0.7;
+export const PDF_ZOOM = 0.63;
 
 export interface PdfRequest {
   xml: string;
