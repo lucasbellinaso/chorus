@@ -300,10 +300,15 @@ export function eventStartMs(timeline: PlaybackTimeline, eventId: string): numbe
  * graceMs of the start (like a music player's back button); forward goes to
  * the start of the next measure, staying put at the last one.
  */
+/** How close before a measure's start a position counts as that measure. */
+const STEP_TOLERANCE_MS = 5;
+
 export function stepMeasure(timeline: PlaybackTimeline, ms: number, direction: -1 | 1, graceMs = 400): number {
   const list = timeline.measures;
   if (list.length === 0) return 0;
-  const i = measureInstanceAt(timeline, ms);
+  // A position a hair before a measure's start (clock rounding) counts as
+  // that measure, so "next" never returns where playback already is.
+  const i = measureInstanceAt(timeline, ms + STEP_TOLERANCE_MS);
   const current = list[i]!;
   if (direction > 0) return list[Math.min(i + 1, list.length - 1)]!.startMs;
   if (ms - current.startMs > graceMs) return current.startMs;

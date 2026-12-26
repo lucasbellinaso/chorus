@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { activeEventsUntil, buildTimeline, eventStartMs, eventsAt, loopRangeForMeasures, stepMeasure } from '../src/timeline/timeline';
+import { msToTicks, ticksToMs } from '../src/audio/player';
 import { isSafeScorePath, parseSettings, serializeSettings } from '../src/ui/url-state';
 import { scoreXml } from './helpers';
 
@@ -71,6 +72,20 @@ describe('passage loop and note seeking', () => {
     expect(stepMeasure(satb, starts[1]! + 100, 1)).toBe(starts[2]);
     const last = starts[starts.length - 1]!;
     expect(stepMeasure(satb, last + 50, 1)).toBe(last);
+  });
+
+  it('steps to the next measure from a position read back from the clock, whatever the tempo', () => {
+    // At 92 bpm the measure starts fall between clock ticks (e.g. 10434.78 ms).
+    const score = parseMusicXml(readFileSync('tests/fixtures/satb-synthetic-32bars.musicxml', 'utf8').replace(/tempo="72"/, 'tempo="92"').replace(/tempo="60"/, 'tempo="92"'));
+    const timeline = buildTimeline(score);
+    let ms = 0;
+    for (let i = 1; i < timeline.measures.length; i++) {
+      ms = ticksToMs(msToTicks(stepMeasure(timeline, ms, 1)));
+      expect(ms).toBeGreaterThanOrEqual(timeline.measures[i]!.startMs);
+      expect(ms - timeline.measures[i]!.startMs).toBeLessThan(2);
+    }
+    // A hair before a start counts as that measure.
+    expect(stepMeasure(timeline, timeline.measures[2]!.startMs - 0.4, 1)).toBe(timeline.measures[3]!.startMs);
   });
 
   it('finds the sounding events and how long they stay the same, like eventsAt', () => {

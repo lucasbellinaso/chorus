@@ -148,7 +148,9 @@ describe('player scheduling', () => {
     expect(transport.PPQ).toBe(PPQ);
     expect(transport.bpm.value).toBe(60);
     expect(msToTicks(1000)).toBe(PPQ);
-    expect(ticksToMs(msToTicks(14666.667))).toBeCloseTo(14666.667, 0);
+    const back = ticksToMs(msToTicks(14666.667)); // never before the time asked, within one tick
+    expect(back).toBeGreaterThanOrEqual(14666.667);
+    expect(back - 14666.667).toBeLessThan(1000 / PPQ);
   });
 
   it('schedules every sounding note once, plus the end of the piece', () => {
