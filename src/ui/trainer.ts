@@ -21,6 +21,7 @@ import {
   loopRangeForMeasures,
   measureInstanceAt,
   stepMeasure,
+  tempoHeardAt,
   type PlaybackTimeline,
 } from '../timeline/timeline';
 import { deviceLibrary, songId, type SavedSong } from '../library/library';
@@ -272,7 +273,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const loopToggle = el('button', { type: 'button', class: 'toggle', 'aria-pressed': 'false' });
   loopRow.append(loopFromLabel, loopFrom, loopToLabel, loopTo, loopToggle);
   const loopStatus = el('p', { class: 'hint', 'aria-live': 'polite' });
-  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, loopLabel, loopRow, loopStatus);
+  // When the file gives no tempo, the app plays it at MusicXML's default.
+  const tempoNoMark = el('p', { class: 'hint tempo-no-mark', hidden: '' });
+  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, tempoNoMark, loopLabel, loopRow, loopStatus);
 
   const mixer = el('div', { class: 'mixer' });
   const mixerTitle = el('h3');
@@ -855,7 +858,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function renderPractice(): void {
     practiceTitle.textContent = t('practice.title');
     tempoLabel.textContent = t('tempo.label');
-    tempoValue.textContent = t('tempo.value', { percent: state.tempo });
+    tempoValue.textContent = state.timeline ? t('tempo.valueBpm', { percent: state.tempo, bpm: heardBpm(currentMs()) }) : t('tempo.value', { percent: state.tempo });
+    tempoNoMark.hidden = !state.score?.warnings.some((w) => w.code === 'no-tempo');
+    tempoNoMark.textContent = t('tempo.noMark');
     tempoInput.value = String(state.tempo);
     tempoSlower.textContent = t('tempo.slower');
     tempoFaster.textContent = t('tempo.faster');
@@ -942,6 +947,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // forces the phone to lay out and repaint the bar 60 times a second.
   let shownPosition = '';
   let shownMeasure = '';
+  /** Tempo heard at ms, in beats per minute, with the rehearsal speed. */
+  function heardBpm(ms: number): number {
+    if (!state.score || !state.timeline) return 0;
+    return Math.round((tempoHeardAt(state.score, state.timeline, ms) * state.tempo) / 100);
+  }
+
   function renderPosition(): void {
     const total = state.timeline?.durationMs ?? 0;
     const current = Math.min(currentMs(), total);
@@ -959,6 +970,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       if (key !== shownMeasure) {
         shownMeasure = key;
         measureLabel.textContent = measure ? t('measure.current', { number: measure.number || String(measure.index + 1) }) : '';
+      }
+      // The bpm shown in the settings follows the tempo marks as it plays.
+      if (!settingsSheet.hidden) {
+        const bpmText = t('tempo.valueBpm', { percent: state.tempo, bpm: heardBpm(current) });
+        if (tempoValue.textContent !== bpmText) tempoValue.textContent = bpmText;
       }
     }
   }

@@ -151,3 +151,29 @@ describe('metronome beats', () => {
     expect(tl.beats.map((b) => b.startMs)).toEqual([0, 1000, 2000, 2500, 3000, 4000, 5000, 5500]);
   });
 });
+
+describe('tempo heard', () => {
+  it('follows the tempo marks as playback goes, inside a measure too', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parseMusicXml } = await import('../src/import');
+    const { buildTimeline, tempoHeardAt } = await import('../src/timeline/timeline');
+    const xml = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
+    const score = parseMusicXml(xml);
+    const timeline = buildTimeline(score);
+    const m3 = timeline.measures[2]!;
+    expect(tempoHeardAt(score, timeline, 0)).toBe(72);
+    expect(tempoHeardAt(score, timeline, m3.startMs - 10)).toBe(72);
+    expect(tempoHeardAt(score, timeline, m3.startMs + 10)).toBe(60); // the rit. at the start of measure 3
+    // The same rit. moved to the middle of measure 3 counts from there.
+    const mid = parseMusicXml(xml.replace(/(<measure number="3">\n)(<direction placement="above"><direction-type><words>rit\.<\/words><\/direction-type><sound tempo="60"\/><\/direction>\n)(<note>.*?<\/note>\n)/, '$1$3$2'));
+    const tl = buildTimeline(mid);
+    const start = tl.measures[2]!.startMs;
+    const halfAt72 = (2 * 60000) / 72; // a half note at 72
+    expect(tempoHeardAt(mid, tl, start + halfAt72 - 20)).toBe(72);
+    expect(tempoHeardAt(mid, tl, start + halfAt72 + 20)).toBe(60);
+    // No mark in the file: MusicXML's default.
+    const none = parseMusicXml(xml.replace(/<sound tempo="\d+"\/>/g, ''));
+    expect(none.warnings.some((w) => w.code === 'no-tempo')).toBe(true);
+    expect(tempoHeardAt(none, buildTimeline(none), 1000)).toBe(120);
+  });
+});

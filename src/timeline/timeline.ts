@@ -342,3 +342,32 @@ export function activeEventsUntil(timeline: PlaybackTimeline, ms: number): { eve
   }
   return { events, fromMs, untilMs };
 }
+
+/**
+ * Written tempo (quarter notes per minute) heard at timeline time ms: the
+ * score's last tempo mark before that point, a mark inside the measure
+ * counting once playback reaches it.
+ */
+export function tempoHeardAt(score: Pick<Score, 'measures' | 'tempoMap'>, timeline: PlaybackTimeline, ms: number): number {
+  const tempos = score.tempoMap;
+  if (tempos.length === 0) return 120;
+  const instance = timeline.measures[measureInstanceAt(timeline, ms)];
+  const measure = instance ? score.measures[instance.measureIndex] : undefined;
+  if (!instance || !measure) return tempos[0]!.bpm;
+  const start = toNumber(measure.start);
+  const end = start + toNumber(measure.duration);
+  let bpm = tempos[0]!.bpm;
+  for (const change of tempos) if (toNumber(change.at) <= start + 1e-9) bpm = change.bpm;
+  // Marks inside the measure, in order: each takes over once its time comes.
+  let clock = instance.startMs;
+  let at = start;
+  for (const change of tempos) {
+    const pos = toNumber(change.at);
+    if (pos <= start + 1e-9 || pos >= end - 1e-9) continue;
+    clock += ((pos - at) * 4 * 60000) / bpm;
+    if (ms + 1e-6 < clock) break;
+    bpm = change.bpm;
+    at = pos;
+  }
+  return bpm;
+}
