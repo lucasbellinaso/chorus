@@ -176,6 +176,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const downloadItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
   // A page to send as a document, for scores too long for a link.
   const shareFileItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  // A sheet with the link as QR codes, to print and hand out.
+  const qrItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   // Transposition for the conductor: half a tone down or up at a time, with
   // the resulting key; the shared link, PDF and MusicXML carry it.
   const transposeLabel = el('p', { class: 'menu-heading', id: 'transpose-label' });
@@ -192,7 +194,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
   const aboutItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', 'aria-controls': 'about-sheet' });
-  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras, aboutItem);
+  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, qrItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras, aboutItem);
   // On a computer the header has room: Minhas músicas and the conductor's
   // tools sit in it as buttons, and the ⋮ menu keeps the rest (styles.css
   // shows them only on a wide screen with a mouse).
@@ -1017,6 +1019,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     menuItem(downloadItem, 'download', t('menu.download'));
     menuItem(shareFileItem, 'download', t('shareFile.menu'));
     shareFileItem.disabled = !state.xml;
+    menuItem(qrItem, 'qr', t('qr.menu'));
+    qrItem.disabled = !state.xml || makingPdf;
     menuItem(pdfItem, 'pdf', t('pdf.label'));
     renderDeskTools();
     menuSongs.setAttribute('aria-label', t('library.title'));
@@ -1429,6 +1433,44 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   shareFileItem.addEventListener('click', () => {
     closeMenu();
     void saveShareFile();
+  });
+
+  // Sheet of QR codes of the link (as "Enviar link" sends it), an A4 page
+  // per code; a piece too long for one readable code gets one per group of
+  // parts, which the singer's phone joins like split links.
+  qrItem.addEventListener('click', async () => {
+    closeMenu();
+    if (!state.xml || !state.score || makingPdf) return;
+    makingPdf = true;
+    renderVoices();
+    status.textContent = t('qr.making');
+    try {
+      const { buildQrSheet, fitsOneCode, qrFileName } = await import('../share/qr-sheet');
+      const whole = await linkFor();
+      let pages = [{ heading: '', link: whole }];
+      if (!fitsOneCode(whole)) {
+        const groups = (await partGroups((_, link) => fitsOneCode(link))) ?? [];
+        pages = [];
+        for (const [i, ids] of groups.entries()) {
+          const heading = t('split.part', { n: i + 1, count: groups.length });
+          const label = `${heading}: ${joinNames(ids.map(partLabel))}`;
+          pages.push({ heading: label, link: await linkFor(ids, label, heading) });
+        }
+      }
+      const blob = buildQrSheet({ title: state.score.title, composer: state.score.composer ?? '', pages, caption: t('qr.caption'), joinHint: t('qr.join', { count: pages.length }) });
+      const url = URL.createObjectURL(blob);
+      const link = el('a', { href: url, download: qrFileName(state.score.title, 'QR code') });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      status.textContent = '';
+    } catch (error) {
+      console.error(error);
+      status.textContent = t('qr.error');
+    }
+    makingPdf = false;
+    renderVoices();
   });
 
   // Rehearsal settings sheet.
@@ -1852,27 +1894,37 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
    * while they fit, then the instruments, each group in the score's order.
    * A link of a group names the piece, so the singer's phone joins them.
    */
+  /**
+   * The parts in as few groups as fit (fits says whether a group's link
+   * does): the voices first, together while they fit, then the instruments,
+   * each group in the score's order. Null when stale() turns true meanwhile.
+   */
+  async function partGroups(fits: (ids: string[], link: string) => boolean, stale = () => false): Promise<string[][] | null> {
+    const parts = fileParts();
+    const order = [...parts.filter((p) => p.kind !== 'instrument'), ...parts.filter((p) => p.kind === 'instrument')];
+    const inScoreOrder = (ids: string[]) => parts.map((p) => p.id).filter((id) => ids.includes(id));
+    const heading = t('split.part', { n: 9, count: 9 });
+    const groups: string[][] = [];
+    let current: string[] = [];
+    for (const part of order) {
+      const trial = inScoreOrder([...current, part.id]);
+      if (current.length && !fits(trial, await linkFor(trial, `${heading}: ${joinNames(trial.map(partLabel))}`, heading))) {
+        groups.push(current);
+        current = [part.id];
+      } else current = trial;
+      if (stale()) return null;
+    }
+    if (current.length) groups.push(current);
+    return groups.map(inScoreOrder);
+  }
+
   let autoRun = 0;
   async function showAutoSplit(): Promise<void> {
     const run = ++autoRun;
     const parts = fileParts();
-    const order = [...parts.filter((p) => p.kind !== 'instrument'), ...parts.filter((p) => p.kind === 'instrument')];
     const inScoreOrder = (ids: string[]) => parts.map((p) => p.id).filter((id) => ids.includes(id));
-    const fits = async (ids: string[], label: string) => {
-      const link = await linkFor(inScoreOrder(ids), label, t('split.part', { n: 9, count: 9 }));
-      return linkEnd(messageFor(link, label), link) <= MAX_LINK_END;
-    };
-    const groups: string[][] = [];
-    let current: string[] = [];
-    for (const part of order) {
-      const trial = [...current, part.id];
-      if (current.length && !(await fits(trial, `${t('split.part', { n: 9, count: 9 })}: ${joinNames(trial.map(partLabel))}`))) {
-        groups.push(current);
-        current = [part.id];
-      } else current = trial;
-      if (run !== autoRun) return;
-    }
-    if (current.length) groups.push(current);
+    const groups = await partGroups((ids, link) => linkEnd(messageFor(link, `${t('split.part', { n: 9, count: 9 })}: ${joinNames(ids.map(partLabel))}`), link) <= MAX_LINK_END, () => run !== autoRun);
+    if (!groups) return;
     const count = groups.length;
     splitText.textContent = t('split.autoText', { count });
     const rows = [];
