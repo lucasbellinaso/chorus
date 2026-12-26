@@ -4,7 +4,7 @@
 // OSMD is imported on demand so the page shell loads first.
 import type { Score } from '../model/score';
 import type { PlaybackTimeline } from '../timeline/timeline';
-import { FlowFollower, buildFlowTrack, type FollowerSettings, flowSpeed, flowX, type FlowTrack, type MeasureSpan, returnStep } from './flow';
+import { FlowFollower, buildFlowTrack, type FollowerSettings, flowSpeed, flowX, type FlowTrack, type MeasureSpan, flowTimeAt } from './flow';
 import { buildRenderMap, type GlyphInfo, type RenderMap } from './render-map';
 import { revealOffsets, unionBox, visibleArea } from './reveal';
 
@@ -117,9 +117,6 @@ export class NotationView {
   private lastOffset = Number.NaN;
   /** Offset for the playback position, before any look-around drag. */
   private baseOffset = Number.NaN;
-  /** Extra slide from dragging the paused score with a finger (px). */
-  private pan = 0;
-  private panSpeed = 0;
   private onlyParts: Set<string> | null = null;
   private loopMarks: { from: number; to: number } | null = null;
   /** The moving drawing and the box width, cached so a frame reads no layout. */
@@ -264,8 +261,6 @@ export class NotationView {
   private buildTrack(): void {
     this.lastOffset = Number.NaN;
     this.baseOffset = Number.NaN;
-    this.pan = 0;
-    this.panSpeed = 0;
     this.track = { times: [], xs: [], slopes: [] };
     this.page = this.container.querySelector<HTMLElement>('svg')?.parentElement ?? null;
     this.boxWidth = this.container.clientWidth;
@@ -317,58 +312,30 @@ export class NotationView {
     this.trackingError.ms = speed > 0 ? (x - xr) / speed : 0;
     // Notes already played look lighter through a fixed veil left of the
     // playhead (CSS), so nothing in the drawing changes per frame but this.
-    // Playing always comes back to the playback position after a drag, moved
-    // by the same double-integrator loop as the follower (no jump).
-    if (rate > 0 && this.pan !== 0) {
-      const back = returnStep(this.pan, this.panSpeed, dt, this.follower.settings);
-      this.pan = back.offset;
-      this.panSpeed = back.v;
-    }
     this.baseOffset = Math.round((this.boxWidth * playheadFraction - x) * 4) / 4;
     this.applyOffset();
   }
 
   private applyOffset(): void {
     if (!this.page || !Number.isFinite(this.baseOffset)) return;
-    const offset = this.baseOffset + this.pan;
+    const offset = this.baseOffset;
     if (offset === this.lastOffset) return;
     this.lastOffset = offset;
     this.page.style.transform = `translate3d(${offset}px, 0, 0)`;
   }
 
   /** Whether the score slides sideways (flow layout), so a drag can move it. */
-  get canPan(): boolean {
+  get canDrag(): boolean {
     return this.layout === 'flow' && this.track.times.length > 0 && !!this.page;
   }
 
   /**
-   * Slides the paused score by dx pixels to look ahead or back, without
-   * moving the playback position; the score's ends stay on screen.
+   * The playback time that a drag of dx pixels brings under the playhead,
+   * from time ms: dragging the score left (dx < 0) goes forward.
    */
-  panBy(dx: number): void {
-    if (!this.canPan || !Number.isFinite(this.baseOffset)) return;
-    const xs = this.track.xs;
-    const first = xs[0] ?? 0;
-    const last = xs[xs.length - 1] ?? 0;
-    const width = this.page!.scrollWidth || last;
-    // From the start of the score at the right edge to its end at the left.
-    const min = this.boxWidth * 0.1 - Math.max(width, last) - this.baseOffset;
-    const max = this.boxWidth * 0.9 - first - this.baseOffset;
-    this.pan = Math.min(max, Math.max(min, this.pan + dx));
-    this.panSpeed = 0;
-    this.applyOffset();
-  }
-
-  /** Back to the playback position after a drag. */
-  resetPan(): void {
-    this.panSpeed = 0;
-    if (this.pan === 0) return;
-    this.pan = 0;
-    this.applyOffset();
-  }
-
-  get panned(): boolean {
-    return this.pan !== 0;
+  timeAfterDrag(ms: number, dx: number): number {
+    if (!this.canDrag) return ms;
+    return flowTimeAt(this.track, flowX(this.track, ms) - dx);
   }
 
   get renderMap(): RenderMap<Element> {

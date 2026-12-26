@@ -210,6 +210,16 @@ describe('player scheduling', () => {
     expect(voices.get('PS')!.releases).toBeGreaterThan(0);
   });
 
+  it('holds the start position right after play, while the clock still reads the old one', async () => {
+    const { transport, player, setClock } = setup();
+    player.seek(4000);
+    await player.play();
+    transport.ticksAt = () => 0; // a clock that has not reached the start yet
+    expect(player.positionMs).toBeCloseTo(4000, 0);
+    setClock(1); // later than the hold
+    expect(player.positionMs).toBe(0);
+  });
+
   it('reports the position that is being heard, not the one being scheduled', async () => {
     const { transport, player, setClock } = setup();
     await player.play();

@@ -221,24 +221,12 @@ describe('closed-loop follower', () => {
   });
 });
 
-describe('coming back after a drag', () => {
-  it('returns to the playback position in about a second, either way, without overshoot', async () => {
-    const { returnStep } = await import('../src/notation/flow');
-    for (const start of [-600, 400]) {
-      let state = { offset: start, v: 0 };
-      let crossed = false;
-      let t = 0;
-      while (state.offset !== 0 && t < 3) {
-        state = returnStep(state.offset, state.v, 1 / 60);
-        if (Math.sign(state.offset) === -Math.sign(start)) crossed = true;
-        t += 1 / 60;
-      }
-      expect(crossed).toBe(false);
-      expect(state.offset).toBe(0);
-      expect(t).toBeGreaterThan(0.6); // seen moving, not a jump
-      expect(t).toBeLessThan(2.5);
-    }
-    // A stalled frame moves it no more than a tenth of a second would.
-    expect(Math.abs(returnStep(-600, 0, 5).offset)).toBeGreaterThan(300);
+describe('dragging the score', () => {
+  it('finds the time under the playhead for a score x, the inverse of flowX', async () => {
+    const { flowTimeAt, flowX } = await import('../src/notation/flow');
+    const track = { times: [0, 1000, 2000, 4000], xs: [0, 100, 150, 400], slopes: [0.1, 0.075, 0.1, 0.125] };
+    for (const ms of [0, 250, 999, 1500, 3000, 4000]) expect(flowTimeAt(track, flowX(track, ms))).toBeCloseTo(ms, -0.5);
+    expect(flowTimeAt(track, -50)).toBe(0);
+    expect(flowTimeAt(track, 999)).toBe(4000);
   });
 });
