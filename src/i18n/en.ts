@@ -86,6 +86,8 @@ export const en = {
   'tempo.slower': 'Slower',
   'tempo.faster': 'Faster',
   'tempo.reset': 'Written tempo',
+  'tempo.valueBpm': '{percent}% · {bpm} bpm',
+  'tempo.noMark': 'The score gives no tempo, so the app plays it at 120 bpm. Use the slider above to change it.',
   'loop.label': 'Repeat a passage',
   'loop.from': 'From bar',
   'loop.to': 'to bar',

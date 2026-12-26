@@ -86,6 +86,8 @@ export const pt: Messages = {
   'tempo.slower': 'Mais devagar',
   'tempo.faster': 'Mais rápido',
   'tempo.reset': 'Andamento original',
+  'tempo.valueBpm': '{percent}% · {bpm} bpm',
+  'tempo.noMark': 'A partitura não diz o andamento, então o app toca a 120 bpm. Use a barra acima para mudar.',
   'loop.label': 'Repetir um trecho',
   'loop.from': 'Do compasso',
   'loop.to': 'ao compasso',
