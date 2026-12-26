@@ -34,6 +34,7 @@ import { type InstallPromptEvent, installSnoozed, isInstalled, snoozeInstall } f
 import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
 import { readMoreArt } from './read-more-art';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
+import { FLING_MIN_SPEED, flingDistance, flingDone, flingTravel, releaseSpeed } from '../notation/flow';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
 /** Longest wait for the recorded sounds before playing with synthesized ones. */
@@ -1231,6 +1232,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   async function startOrPause(): Promise<void> {
     if (!state.timeline || state.starting) return;
+    stopFling();
     try {
       if (state.player?.playing) {
         state.player.pause();
@@ -1257,6 +1259,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function seekTo(ms: number): void {
+    stopFling();
+    setPosition(ms);
+  }
+
+  /** Moves the playback position (slider, measure, score) without stopping a fling. */
+  function setPosition(ms: number): void {
     restMs = ms;
     seek.value = String(Math.round(ms));
     state.player?.seek(ms);
@@ -1279,7 +1287,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   };
   prevButton.addEventListener('click', () => step(-1));
   nextButton.addEventListener('click', () => step(1));
-  seek.addEventListener('pointerdown', () => (state.seeking = true));
+  seek.addEventListener('pointerdown', () => {
+    stopFling();
+    state.seeking = true;
+  });
   seek.addEventListener('input', () => {
     state.seeking = true;
     seekTo(Number(seek.value));
@@ -1463,12 +1474,44 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   // With the music stopped, a finger (or the mouse) drags the score sideways
   // under the fixed green bar, and the position moves with it: play starts
-  // from the measure under the bar.
-  let drag: { id: number; x: number; y: number; moved: boolean } | null = null;
+  // from the measure under the bar. Thrown fast, the score keeps sliding and
+  // slows down (inertia with damping), stopping wherever the friction ends.
+  let drag: { id: number; x: number; y: number; moved: boolean; samples: Array<{ t: number; x: number }> } | null = null;
   let justDragged = false;
+  let fling: number | null = null; // animation frame of a sliding score
+
+  function stopFling(): boolean {
+    if (fling === null) return false;
+    cancelAnimationFrame(fling);
+    fling = null;
+    return true;
+  }
+
+  function startFling(speed: number): void {
+    const view = state.view;
+    if (!view || !state.timeline || state.player?.playing) return;
+    const fromMs = currentMs();
+    // Where the friction would stop it, held at the start and end of the piece.
+    const target = view.timeAfterDrag(fromMs, flingDistance(speed));
+    const total = view.dragBetween(fromMs, target);
+    const begin = performance.now();
+    const step = (now: number) => {
+      const t = (now - begin) / 1000;
+      const done = flingDone(total, t);
+      fling = done ? null : requestAnimationFrame(step);
+      setPosition(done ? target : view.timeAfterDrag(fromMs, flingTravel(total, t)));
+    };
+    fling = requestAnimationFrame(step);
+  }
+
   sheet.addEventListener('pointerdown', (event) => {
+    // A touch on a sliding score stops it there, and is not a tap on a note.
+    if (stopFling()) {
+      justDragged = true;
+      window.setTimeout(() => (justDragged = false), 400);
+    }
     if (!event.isPrimary || state.player?.playing || !state.view?.canDrag) return;
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, samples: [{ t: event.timeStamp, x: event.clientX }] };
   });
   sheet.addEventListener('pointermove', (event) => {
     if (!drag || event.pointerId !== drag.id) return;
@@ -1480,6 +1523,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       sheet.setPointerCapture?.(event.pointerId);
     }
     drag.x = event.clientX;
+    drag.samples.push({ t: event.timeStamp, x: event.clientX });
+    if (drag.samples.length > 20) drag.samples.shift();
     if (state.view) seekTo(state.view.timeAfterDrag(currentMs(), dx));
     event.preventDefault();
   });
@@ -1489,6 +1534,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (drag.moved) {
       justDragged = true;
       window.setTimeout(() => (justDragged = false), 0);
+      const speed = event.type === 'pointerup' ? releaseSpeed(drag.samples, event.timeStamp) : 0;
+      if (Math.abs(speed) >= FLING_MIN_SPEED) startFling(speed);
     }
     drag = null;
   };

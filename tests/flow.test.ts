@@ -230,3 +230,28 @@ describe('dragging the score', () => {
     expect(flowTimeAt(track, 999)).toBe(4000);
   });
 });
+
+describe('throwing the score', () => {
+  it('measures the release speed from the last 100 ms, and 0 after a pause', async () => {
+    const { releaseSpeed } = await import('../src/notation/flow');
+    const samples = [{ t: 0, x: 0 }, { t: 100, x: -10 }, { t: 150, x: -60 }, { t: 200, x: -110 }];
+    expect(releaseSpeed(samples, 210)).toBeCloseTo(-1000, 0);
+    expect(releaseSpeed(samples, 500)).toBe(0);
+  });
+
+  it('slides v·τ under friction, fast at first, without passing the target', async () => {
+    const { flingDistance, flingTravel, flingDone, FLING_TAU_SEC } = await import('../src/notation/flow');
+    expect(flingDistance(-1000)).toBeCloseTo(-1000 * FLING_TAU_SEC);
+    const total = -330;
+    expect(Math.abs(flingTravel(total, 0.23))).toBeCloseTo(165, -1); // half way after 0.23 s
+    let last = 0;
+    for (let t = 0; t <= 3; t += 0.05) {
+      const x = flingTravel(total, t);
+      expect(x).toBeLessThanOrEqual(last + 1e-9);
+      expect(x).toBeGreaterThanOrEqual(total);
+      last = x;
+    }
+    expect(flingDone(total, 0.5)).toBe(false);
+    expect(flingDone(total, 3)).toBe(true);
+  });
+});
