@@ -960,9 +960,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function renderStatic(): void {
     shownPosition = shownMeasure = ''; // texts may be in a new language
-    renderScoreInfo();
     title.textContent = state.score?.title || (state.score ? '' : t('score.loading'));
     menuScoreTitle.textContent = state.score?.title ?? '';
+    renderScoreInfo();
     menuScore.hidden = !state.score;
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
     notice.textContent = state.isDemo ? t('score.demoNotice') : state.fromLink ? t('share.fromLink') : '';
