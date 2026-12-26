@@ -11,7 +11,7 @@ Every dependency, with its license, why it is used and whether it ships in the b
 | LZMA-JS (npm `lzma`) | 2.3.2 | MIT (© 2016 Nathan Rugg) | Packs score links (about 7% shorter than deflate on long scores). Copied into `src/vendor/lzma` from `src/lzma_worker-min.js` with two changes: an ES module export, and a 64 KB dictionary at level 9 instead of 32 MB | Only when a link is made or opened (separate chunk, about 9 KB gzipped) | 2026-12-25 |
 | tone | 15.1.22 | MIT (© 2014-2020 Yotam Mann) | Audio transport and synthesis on the Web Audio clock | On first press of Play (separate chunk, about 78 KB gzipped) | 2026-12-25 |
 | jspdf + svg2pdf.js | 4.2.1 + 2.10.0 | MIT (© James Hall, yWorks GmbH, Vitaly Puzrin); include fflate, fast-png, iobuffer, pako (MIT and Zlib), @babel/runtime, cssesc, svgpath, specificity, all MIT | "PDF" button: turns OSMD's A4 SVG pages into a vector PDF on the device | Only when a PDF is made (about 155 KB gzipped together). jsPDF's optional html2canvas, canvg and DOMPurify are mapped to a stub in `vite.config.ts` and not shipped | 2026-12-25 |
-| qrcode-generator | 2.0.4 | MIT (© 2009 Kazuhiko Arase) | "Folha com QR code" in the ⋮ menu: makes the QR codes of the score link, drawn as vector squares with jsPDF. Approved by the maintainer on 2026-12-26 | Only when a QR sheet is made (in the same chunk as jsPDF, about 10 KB gzipped) | 2026-12-26 |
+| qrcode-generator | 2.0.4 | MIT (© 2009 Kazuhiko Arase) | "Folha com QR code" in the ⋮ menu: makes the QR codes of the score link, drawn as vector squares with jsPDF. Approved by the maintainer on 2026-12-26 | Only when a QR sheet is made (its own chunk, about 8 KB gzipped, plus jsPDF) | 2026-12-26 |
 
 ## Sounds shipped in the built site
 
