@@ -210,6 +210,19 @@ describe('player scheduling', () => {
     expect(voices.get('PS')!.releases).toBeGreaterThan(0);
   });
 
+  it('never asks the transport for a time before the audio clock started', async () => {
+    const { transport, player, setClock } = setup();
+    // Tone.js has no transport state before time 0 and throws there.
+    transport.ticksAt = (time) => {
+      if (time < 0) throw new TypeError("undefined is not an object (evaluating 'a.time')");
+      return Math.round(time * 1000);
+    };
+    setClock(0.01); // first Play: current time below the output latency (0.05 s)
+    await player.play();
+    expect(() => player.positionMs).not.toThrow();
+    expect(player.positionMs).toBe(0);
+  });
+
   it('holds the start position right after play, while the clock still reads the old one', async () => {
     const { transport, player, setClock } = setup();
     player.seek(4000);

@@ -223,6 +223,14 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const shareNote = el('p', { class: 'hint' });
   sharePanel.append(shareMessage, shareField, shareNote);
   const status = el('p', { class: 'status', role: 'status' });
+  // Messages that stay on screen (status, share and loop notes) keep how to
+  // write them, so a change of language rewrites them at once.
+  const liveTexts = new Map<HTMLElement, () => string>();
+  function say(node: HTMLElement, render: (() => string) | null): void {
+    if (render) liveTexts.set(node, render);
+    else liveTexts.delete(node);
+    node.textContent = render ? render() : '';
+  }
   header.append(...(options.headerSlot ? [] : [titleRow]), sharePanel, status);
 
   // Voice buttons with full names in a compact grid; beside them, the
@@ -574,7 +582,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function applyLoop(): void {
     const { timeline, loop } = state;
-    loopStatus.textContent = '';
+    say(loopStatus, null);
     if (!timeline) return;
     if (!loop.on) {
       state.player?.setLoop(null);
@@ -582,7 +590,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
     const range = loopRangeForMeasures(timeline, loop.from, loop.to);
     if (!range) {
-      loopStatus.textContent = t('loop.invalid');
+      say(loopStatus, () => t('loop.invalid'));
       state.player?.setLoop(null);
       return;
     }
@@ -711,7 +719,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       renderHighlight();
     } catch (error) {
       console.error(error);
-      status.textContent = t('transpose.error');
+      say(status, () => t('transpose.error'));
     }
   }
 
@@ -807,13 +815,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       ...parts.map((part) => {
         const mix = getMix(part.id);
         const row = el('div', { class: 'mixer-row' });
-        const name = el('span', { class: 'part-name' }, part.name);
-        const slider = el('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(mix.gain * 100)), 'aria-label': t('mixer.volume', { part: part.name }) });
+        // The voice by the same name as on its button (Contralto, not Alto).
+        const label = partLabel(part.id);
+        const name = el('span', { class: 'part-name' }, label);
+        const slider = el('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(mix.gain * 100)), 'aria-label': t('mixer.volume', { part: label }) });
         slider.addEventListener('input', () => setMix(part.id, { gain: Number(slider.value) / 100 }, false));
         slider.addEventListener('change', () => renderMixer());
-        const mute = el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(mix.mute), 'aria-label': t('mixer.muteLabel', { part: part.name }) }, t('mixer.mute'));
+        const mute = el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(mix.mute), 'aria-label': t('mixer.muteLabel', { part: label }) }, t('mixer.mute'));
         mute.addEventListener('click', () => setMix(part.id, { mute: !getMix(part.id).mute }));
-        const solo = el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(mix.solo), 'aria-label': t('mixer.soloLabel', { part: part.name }) }, t('mixer.solo'));
+        const solo = el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(mix.solo), 'aria-label': t('mixer.soloLabel', { part: label }) }, t('mixer.solo'));
         solo.addEventListener('click', () => setMix(part.id, { solo: !getMix(part.id).solo }));
         row.append(name, slider, mute, solo);
         return row;
@@ -1024,12 +1034,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     menuItem(pdfItem, 'pdf', t('pdf.label'));
     renderDeskTools();
     menuSongs.setAttribute('aria-label', t('library.title'));
-    menuItem(libraryItem, 'library', recentSongs.childElementCount > 0 ? t('library.more') : t('library.button'));
+    menuItem(libraryItem, 'library', recentSongs.querySelector('.menu-song:not(.menu-save-current)') ? t('library.more') : t('library.button'));
     libraryTitle.textContent = t('library.title');
     setIcon(libraryClose, 'close', t('settings.close'));
     libraryNote.textContent = t('library.note');
+    savePromptText.textContent = t('library.savePrompt');
     saveYes.textContent = t('library.save');
     saveNo.textContent = t('library.notNow');
+    progressBar.setAttribute('aria-label', t('loading.label'));
+    for (const [node, render] of liveTexts) node.textContent = render();
     renderInstall();
     if (state.score) nameAddedParts(state.score);
     menuItem(aboutItem, 'info', t('about.menu'));
@@ -1137,7 +1150,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       if (!animationError) {
         animationError = true;
         console.error(error);
-        status.textContent = `${t('error.animation')} ${error instanceof Error ? error.message : String(error)}`;
+        say(status, () => `${t('error.animation')} ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     if (debugFps) stats.js = Math.max(stats.js, performance.now() - jsStart);
@@ -1251,7 +1264,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         const player = await ensurePlayer(context);
         await player.play(movingAt);
         state.starting = false;
-        status.textContent = '';
+        say(status, null);
         bringScoreIntoView();
         if (!frame) frame = requestAnimationFrame(tick);
       }
@@ -1259,7 +1272,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       console.error(error);
       state.starting = false;
       releaseAudible();
-      status.textContent = error instanceof AudioBlockedError ? t('error.audioBlocked') : t('error.audio');
+      say(status, () => error instanceof AudioBlockedError ? t('error.audioBlocked') : t('error.audio'));
     }
     renderTransport();
   }
@@ -1312,7 +1325,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!state.xml || !state.score || makingPdf) return;
     makingPdf = true;
     renderVoices();
-    status.textContent = t('pdf.making');
+    say(status, () => t('pdf.making'));
     try {
       const { buildScorePdf, pdfFileName } = await import('../notation/pdf-export');
       const partIds = shownParts() ?? undefined;
@@ -1323,10 +1336,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      status.textContent = '';
+      say(status, null);
     } catch (error) {
       console.error(error);
-      status.textContent = t('pdf.error');
+      say(status, () => t('pdf.error'));
     }
     makingPdf = false;
     renderVoices();
@@ -1428,7 +1441,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       text: { open: t('shareFile.open'), intro: t('shareFile.intro'), hint: t('shareFile.hint') },
     });
     saveFile(new Blob([html], { type: 'text/html' }), shareFileName(state.score.title));
-    status.textContent = `${t('shareFile.saved')} ${t('shareFile.howTo')}`;
+    say(status, () => `${t('shareFile.saved')} ${t('shareFile.howTo')}`);
   }
   shareFileItem.addEventListener('click', () => {
     closeMenu();
@@ -1443,7 +1456,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!state.xml || !state.score || makingPdf) return;
     makingPdf = true;
     renderVoices();
-    status.textContent = t('qr.making');
+    say(status, () => t('qr.making'));
     try {
       const { buildQrSheet, fitsOneCode, qrFileName } = await import('../share/qr-sheet');
       const whole = await linkFor();
@@ -1464,10 +1477,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      status.textContent = '';
+      say(status, null);
     } catch (error) {
       console.error(error);
-      status.textContent = t('qr.error');
+      say(status, () => t('qr.error'));
     }
     makingPdf = false;
     renderVoices();
@@ -1704,7 +1717,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (isShareFile(bytes, file.name)) {
       const payload = scoreFromShareFile(new TextDecoder().decode(bytes));
       if (payload) await loadFragment(`#${payload}`);
-      else status.textContent = `${t('error.title')} ${t('shareFile.notChorus')}`;
+      else say(status, () => `${t('error.title')} ${t('shareFile.notChorus')}`);
       return;
     }
     let isMscz = false;
@@ -1713,7 +1726,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch {
       /* openScore reports the error below */
     }
-    if (isMscz) status.textContent = t('open.msczConverting');
+    if (isMscz) say(status, () => t('open.msczConverting'));
     // A file someone sent, like a link: offer to keep it in Minhas músicas.
     await loadBytes(bytes, file.name, { isDemo: false, fromLink: shared });
   }
@@ -1730,7 +1743,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const response = await cache.match('shared-file');
       if (!response) {
         await openStart();
-        status.textContent = `${t('error.title')} ${t('shareTarget.nothing')}`;
+        say(status, () => `${t('error.title')} ${t('shareTarget.nothing')}`);
         return;
       }
       await cache.delete('shared-file');
@@ -1738,7 +1751,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       shared = true;
       await openFileBytes(new Uint8Array(await response.arrayBuffer()), name);
     } catch {
-      status.textContent = `${t('error.title')} ${t('shareTarget.nothing')}`;
+      say(status, () => `${t('error.title')} ${t('shareTarget.nothing')}`);
     } finally {
       shared = false;
     }
@@ -1831,7 +1844,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     splitChoose.setAttribute('aria-expanded', 'false');
     splitManual.hidden = true;
     splitAuto.replaceChildren();
-    splitStatus.textContent = '';
+    say(splitStatus, null);
     void showAutoSplit();
     // Start from the chosen voices, or every voice; instruments unticked.
     const voices = parts.filter((p) => p.kind !== 'instrument').map((p) => p.id);
@@ -1863,7 +1876,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const ids = [...splitList.querySelectorAll<HTMLInputElement>('input:checked')].map((box) => box.value);
     splitSend.disabled = true;
     if (ids.length === 0) {
-      splitSize.textContent = t('split.none');
+      say(splitSize, () => t('split.none'));
       splitSize.className = 'split-size';
       return;
     }
@@ -1873,7 +1886,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const size = linkEnd(messageFor(link, label), link);
     const fits = size <= MAX_LINK_END;
     const number = new Intl.NumberFormat(document.documentElement.lang || undefined);
-    splitSize.textContent = t(fits ? 'split.fits' : 'split.tooLong', { used: number.format(size), max: number.format(MAX_LINK_END) });
+    say(splitSize, () => t(fits ? 'split.fits' : 'split.tooLong', { used: number.format(size), max: number.format(MAX_LINK_END) }));
     splitSize.className = `split-size ${fits ? 'fits' : 'too-long'}`;
     splitSend.disabled = !fits;
     splitLink = fits ? link : '';
@@ -1948,9 +1961,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       send.addEventListener('click', () => void deliver(link, label).then(done));
       copy.addEventListener('click', () => {
         void navigator.clipboard.writeText(messageFor(link, label)).then(() => {
-          splitStatus.textContent = t('share.copied');
+          say(splitStatus, () => t('share.copied'));
           done();
-        }, () => (splitStatus.textContent = t('share.manual')));
+        }, () => (say(splitStatus, () => t('share.manual'))));
       });
       send.disabled = copy.disabled = !ok;
       const buttons = el('div', { class: 'split-group-buttons' });
@@ -1973,11 +1986,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   /** Sends a link with its message: share sheet, else clipboard, else shown. */
   async function deliver(link: string, partsLabel = ''): Promise<void> {
     const message = messageFor(link, partsLabel);
-    const report = (text: string) => {
-      if (!splitSheet.hidden) (splitManual.hidden ? splitStatus : splitSize).textContent = text;
+    const report = (key: 'share.shared' | 'share.copied') => {
+      if (!splitSheet.hidden) say(splitManual.hidden ? splitStatus : splitSize, () => t(key));
       else {
         sharePanel.hidden = false;
-        shareMessage.textContent = text;
+        say(shareMessage, () => t(key));
       }
     };
     const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
@@ -1985,21 +1998,21 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       try {
         // The link goes inside the text so apps keep the piece's name above it.
         await nav.share({ title: state.score?.title || 'Chorus', text: message });
-        report(t('share.shared'));
+        report('share.shared');
         return;
       } catch (error) {
         if ((error as DOMException)?.name === 'AbortError') {
-          if (splitSheet.hidden) shareMessage.textContent = '';
+          if (splitSheet.hidden) say(shareMessage, null);
           return;
         }
       }
     }
     try {
       await navigator.clipboard.writeText(message);
-      report(t('share.copied'));
+      report('share.copied');
     } catch {
       sharePanel.hidden = false;
-      shareMessage.textContent = t('share.manual');
+      say(shareMessage, () => t('share.manual'));
       shareField.hidden = false;
       shareField.value = link;
       shareField.select();
@@ -2090,7 +2103,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       for (const part of score.parts) state.player?.setMix(part.id, getMix(part.id));
       state.player?.setLeadVoices(leadVoices(voiceChoice()));
       applyLoop();
-      status.textContent = '';
+      say(status, null);
       renderStatic();
       task.progress(0.5);
       await showNotation(xml, score, task);
@@ -2106,7 +2119,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch (error) {
       console.error(error);
       if (!state.score) loadFailed = true;
-      status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
+      say(status, () => `${t('error.title')} ${t(errorMessageKey(error))}`);
       renderStatic();
     } finally {
       // The sounds start first, so the bar goes on from where it is.
@@ -2181,9 +2194,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!id) return;
     try {
       await library.update(id, { saved: true });
-      status.textContent = t('library.saved');
+      const savedNote = () => t('library.saved');
+      say(status, savedNote);
       window.setTimeout(() => {
-        if (status.textContent === t('library.saved')) status.textContent = '';
+        if (liveTexts.get(status) === savedNote) say(status, null);
       }, 4000);
       void renderMenuSongs();
       if (!librarySheet.hidden) void renderLibrary();
@@ -2475,7 +2489,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch (error) {
       console.error(error);
       loadFailed = true;
-      status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
+      say(status, () => `${t('error.title')} ${t(errorMessageKey(error))}`);
       renderStatic();
     } finally {
       endScore();
@@ -2490,18 +2504,18 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const { joined, added, title } = await joinWithKept(link);
       await loadBytes(new TextEncoder().encode(joined.xml), 'link.musicxml', { isDemo: false, fromLink: true, ...(joined.piece ? { piece: joined.piece } : {}) });
       // "Piano adicionado a Baba Yetu"; "Esta música tem mais partes em outro link".
-      const notes: string[] = [];
-      if (added.length) notes.push(t('link.partsAdded', { parts: joinNames(added), title }));
-      if (joined.piece && joined.piece.parts.length < joined.piece.total) notes.push(t('link.moreParts'));
-      if (notes.length) status.textContent = notes.join(' ');
+      const notes: Array<() => string> = [];
+      if (added.length) notes.push(() => t('link.partsAdded', { parts: joinNames(added), title }));
+      if (joined.piece && joined.piece.parts.length < joined.piece.total) notes.push(() => t('link.moreParts'));
+      if (notes.length) say(status, () => notes.map((note) => note()).join(' '));
     } catch (error) {
       console.error(error);
       const code = error instanceof ImportError ? error.code : '';
       loadFailed = true;
       if (code === 'link-cut') {
-        status.textContent = '';
+        say(status, null);
         showLinkHelp(true);
-      } else status.textContent = `${t('error.title')} ${t(code === 'link-old' ? 'error.link-old' : 'error.link')}`;
+      } else say(status, () => `${t('error.title')} ${t(code === 'link-old' ? 'error.link-old' : 'error.link')}`);
       renderStatic();
     } finally {
       endScore();
@@ -2572,6 +2586,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   return {
     refresh: () => {
       renderStatic();
+      // Built from the library ("Salvar a música aberta"), so drawn again in
+      // the new language.
+      void renderMenuSongs();
+      if (!librarySheet.hidden) void renderLibrary();
       if (state.view) notationStatus.textContent = '';
     },
   };

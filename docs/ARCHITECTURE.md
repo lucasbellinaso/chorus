@@ -41,3 +41,5 @@ Recording each part inside Chorus and sharing `.chorus` packages with the score 
 
 ## Validation
 Use the Chorus edition of William Byrd's Ave Verum Corpus, transcribed from the 1605 *Gradualia* print (see LICENSING), plus the synthetic SATB fixture in `research/stage0/fixtures`. Verify SATB parts, timing, lyrics, seeking, loops, independent gain and responsive rendering on Android, iOS and desktop. Add synthetic fixtures for rests, ties, repeats, tempo changes and polyphony. Establish latency and performance targets from measurements.
+
+Browser checks in `scripts/browser-checks` (Playwright installed only where they run, not a dependency) cover what unit tests cannot: texts after a live language switch, the share copy, the score following playback (distance of each note from the playhead when it starts, bar order with repeats, changes of voices, mode, bars and tempo while playing) and the score box with one or two voices. They use phone-sized viewports with touch emulation and do not replace tests on real phones.
