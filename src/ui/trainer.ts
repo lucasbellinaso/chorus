@@ -8,6 +8,7 @@ import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBa
 import { prefetchSamples, sampleFilesFor } from '../audio/samples';
 import { LoadingTracker, loadingBar, type LoadingTask } from './loading-bar';
 import { retryImport } from './retry-import';
+import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { t, type MessageKey } from '../i18n';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
@@ -30,7 +31,6 @@ import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
 import { type InstallPromptEvent, installSnoozed, isInstalled, snoozeInstall } from './install';
 import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
-import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
