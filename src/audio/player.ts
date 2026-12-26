@@ -335,7 +335,10 @@ export class Player {
       this.lastHeardMs = -1;
       return ticksToMs(t.ticks);
     }
-    const heard = this.backend.heardTime?.() ?? this.backend.currentTime() - this.backend.outputLatency();
+    // Right after the audio starts, the heard time is before the context's
+    // zero (current time minus output latency); Tone.js has no transport
+    // state there and throws (seen in WebKit on the first Play).
+    const heard = Math.max(0, this.backend.heardTime?.() ?? this.backend.currentTime() - this.backend.outputLatency());
     let ms = Math.max(0, ticksToMs(t.getTicksAtTime(heard)));
     // Just after play, the time being heard is still before the start, where
     // the clock reads the old position (often 0): hold the start position
