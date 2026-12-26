@@ -505,9 +505,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     return { voiceIds: voiceParts().map((p) => p.id), instrumentIds: instrumentIds(), selected: state.voices, mode: state.mode, instrumentsOn: state.instrumentsOn, instrumentSettings: state.instrumentSettings, hearOthers: state.hearOthers };
   }
 
-  /** Parts drawn (forPdf: put in the PDF); null when that is every part. */
-  function shownParts(forPdf = false): string[] | null {
-    return shownPartIds(voiceChoice(), forPdf);
+  /** Parts drawn on screen, and put in the PDF; null when that is every part. */
+  function shownParts(): string[] | null {
+    return shownPartIds(voiceChoice());
   }
 
   /** Voice volumes and mutes for the current choice (see voiceMix). */
@@ -1288,7 +1288,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     state.seeking = false;
     seekTo(Number(seek.value));
   });
-  // PDF of the voice being rehearsed (or all), drawn on A4 pages.
+  // PDF of the score as drawn on screen (just the voice in Só a minha voz), on A4 pages.
   pdfButton.addEventListener('click', async () => {
     if (!state.xml || !state.score || makingPdf) return;
     makingPdf = true;
@@ -1296,7 +1296,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     status.textContent = t('pdf.making');
     try {
       const { buildScorePdf, pdfFileName } = await import('../notation/pdf-export');
-      const partIds = shownParts(true) ?? undefined;
+      const partIds = shownParts() ?? undefined;
       const blob = await buildScorePdf({ xml: withoutScoreNotes(state.xml), score: state.score, partIds });
       const url = URL.createObjectURL(blob);
       const link = el('a', { href: url, download: pdfFileName(state.score, partIds) });

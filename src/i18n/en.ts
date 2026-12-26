@@ -67,7 +67,7 @@ export const en = {
   'note.B': 'B',
   'menu.button': 'Menu',
   'pdf.button': 'PDF',
-  'pdf.label': 'Download a PDF of the chosen voices',
+  'pdf.label': 'Download a PDF of the score as shown',
   'pdf.making': 'Making the PDF…',
   'pdf.error': 'The PDF could not be made.',
   'metronome.toggle': 'Metronome',

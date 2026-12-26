@@ -67,7 +67,7 @@ export const pt: Messages = {
   'note.B': 'Si',
   'menu.button': 'Menu',
   'pdf.button': 'PDF',
-  'pdf.label': 'Baixar PDF das vozes escolhidas',
+  'pdf.label': 'Baixar PDF da partitura como está na tela',
   'pdf.making': 'Gerando o PDF…',
   'pdf.error': 'Não foi possível gerar o PDF.',
   'metronome.toggle': 'Metrônomo',

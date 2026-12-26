@@ -232,14 +232,13 @@ export function emphasizedPartIds(choice: VoiceChoice): string[] | null {
 /**
  * Parts drawn in the score, or null for every part. "only" draws just the
  * chosen voices (the instruments are heard, not drawn), unless an
- * instrument is set to show. The PDF holds the chosen voices (all when none
- * is chosen) plus the instruments that are on, as the settings say.
+ * instrument is set to show. The PDF holds exactly what is drawn here.
  */
-export function shownPartIds(choice: VoiceChoice, forPdf = false): string[] | null {
+export function shownPartIds(choice: VoiceChoice): string[] | null {
   const any = choice.selected.length > 0;
   const only = activeMode(choice) === 'only';
-  const voices = any && (forPdf || only) ? choice.selected : choice.voiceIds;
-  const instruments = choice.instrumentsOn ? choice.instrumentIds.filter((id) => choice.instrumentSettings?.[id]?.show ?? (forPdf || !only)) : [];
+  const voices = any && only ? choice.selected : choice.voiceIds;
+  const instruments = choice.instrumentsOn ? choice.instrumentIds.filter((id) => choice.instrumentSettings?.[id]?.show ?? !only) : [];
   const ids = [...choice.voiceIds.filter((id) => voices.includes(id)), ...instruments];
   return ids.length === choice.voiceIds.length + choice.instrumentIds.length ? null : ids;
 }
