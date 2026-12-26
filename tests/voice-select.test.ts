@@ -122,11 +122,12 @@ describe('voice modes: sound and score', () => {
     expect(voiceMix(choice).S).toEqual({ gain: 0.8, mute: false });
   });
 
-  it('puts the chosen voices and the instruments that are on in the PDF', () => {
-    expect(shownPartIds({ ...base, selected: ['T'], mode: 'highlight' }, true)).toEqual(['T', 'Vn', 'Pno']);
-    expect(shownPartIds({ ...base, selected: ['T'], mode: 'only' }, true)).toEqual(['T', 'Vn', 'Pno']);
-    expect(shownPartIds({ ...base, selected: ['T'], instrumentsOn: false }, true)).toEqual(['T']);
-    expect(shownPartIds(base, true)).toBeNull();
+  it('draws (and puts in the PDF) every voice with Destacar, and the instruments when on', () => {
+    // The PDF is what the screen shows, as Lucas asked.
+    expect(shownPartIds({ ...base, selected: ['T'], mode: 'highlight' })).toBeNull();
+    expect(shownPartIds({ ...base, selected: ['T'], mode: 'only' })).toEqual(['T']);
+    expect(shownPartIds({ ...base, selected: ['T'], instrumentsOn: false })).toEqual(['S', 'A', 'T', 'B']);
+    expect(shownPartIds(base)).toBeNull();
   });
 
   it('hides the instruments when their button is off', () => {
@@ -162,7 +163,7 @@ describe('instrument settings', () => {
   });
 
   it('puts in the PDF what the settings show', () => {
-    expect(shownPartIds({ ...base, instrumentSettings: { Vn: { show: false } } }, true)).toEqual(['T', 'Pno']);
+    expect(shownPartIds({ ...base, instrumentSettings: { Pno: { show: true }, Vn: { show: false } } })).toEqual(['T', 'Pno']);
   });
 
   it('plays each instrument at its own volume, or not at all', () => {
