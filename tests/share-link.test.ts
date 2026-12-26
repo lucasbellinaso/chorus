@@ -76,9 +76,9 @@ describe('share message', () => {
   });
 
   it('starts with the piece in WhatsApp bold, then the link, then the composer', () => {
-    expect(shareMessage('Ave Verum Corpus', 'William Byrd', 'https://l', 'Ensaio no Chorus')).toBe('*Ave Verum Corpus*\nhttps://l\nWilliam Byrd · Ensaio no Chorus');
-    expect(shareMessage('Ave *Verum*', '', 'https://l', 'Rehearse in Chorus')).toBe('*Ave Verum*\nhttps://l\nRehearse in Chorus');
-    expect(shareMessage('', '', 'https://l', 'Lead')).toBe('https://l\nLead');
+    expect(shareMessage('Ave Verum Corpus', 'William Byrd', 'https://l', 'Ensaio no Chorus')).toBe('*Ave Verum Corpus*\nWilliam Byrd · Ensaio no Chorus\nhttps://l');
+    expect(shareMessage('Ave *Verum*', '', 'https://l', 'Rehearse in Chorus')).toBe('*Ave Verum*\nRehearse in Chorus\nhttps://l');
+    expect(shareMessage('', '', 'https://l', 'Lead')).toBe('Lead\nhttps://l');
   });
 });
 
@@ -108,8 +108,18 @@ describe('links for long scores', () => {
   });
 
   it('names the parts of a partial link after the title', () => {
-    expect(shareMessage('Ave Verum', 'Mozart', 'https://x/#s1.Q', 'Ensaie', 'Soprano e Contralto')).toBe('*Ave Verum* — Soprano e Contralto\nhttps://x/#s1.Q\nMozart · Ensaie');
-    expect(shareMessage('Ave Verum', '', 'L', 'Ensaie')).toBe('*Ave Verum*\nL\nEnsaie');
+    expect(shareMessage('Ave Verum', 'Mozart', 'https://x/#s1.Q', 'Ensaie', 'Soprano e Contralto')).toBe('*Ave Verum* — Soprano e Contralto\nMozart · Ensaie\nhttps://x/#s1.Q');
+    expect(shareMessage('Ave Verum', '', 'L', 'Ensaie')).toBe('*Ave Verum*\nEnsaie\nL');
+  });
+});
+
+describe('the message around the link', () => {
+  it('puts the link last, after a short line saying to open the whole message when it will fold', () => {
+    const long = 'https://x/#s4.' + 'A'.repeat(700);
+    const message = shareMessage('Ave', 'Mozart', long, 'Ensaio', '', 'Toque em *Ler mais* e depois no link azul ↓');
+    expect(message.split('\n')).toEqual(['*Ave*', 'Mozart · Ensaio', 'Toque em *Ler mais* e depois no link azul ↓', long]);
+    expect(message.endsWith(long)).toBe(true);
+    expect(shareMessage('Ave', 'Mozart', 'https://x/#s4.AB', 'Ensaio', '', 'Ler mais')).not.toContain('Ler mais');
   });
 });
 
@@ -179,7 +189,7 @@ describe('links that arrive changed or cut', () => {
   it('keeps the link ending before WhatsApp on Android stops making it clickable', () => {
     expect(MAX_LINK_END).toBeLessThan(4000);
     const message = shareMessage('Ave', 'Mozart', 'https://x/#s4.ABC', 'Ensaio');
-    expect(linkEnd(message, 'https://x/#s4.ABC')).toBe('*Ave*\nhttps://x/#s4.ABC'.length);
+    expect(linkEnd(message, 'https://x/#s4.ABC')).toBe('*Ave*\nMozart · Ensaio\nhttps://x/#s4.ABC'.length);
   });
 });
 
@@ -188,7 +198,7 @@ describe('read more hint', () => {
     const hint = 'Toque em *Ler mais* antes de abrir o link.';
     expect(shareMessage('Ave', '', 'https://x/#s4.' + 'A'.repeat(100), 'Ensaio:', '', hint)).not.toContain('Ler mais');
     const long = shareMessage('Ave', 'Mozart', 'https://x/#s4.' + 'A'.repeat(5000), 'Ensaio', '', hint);
-    expect(long.split('\n')).toEqual(['*Ave*', hint, expect.stringMatching(/^https:/), 'Mozart · Ensaio']);
+    expect(long.split('\n')).toEqual(['*Ave*', 'Mozart · Ensaio', hint, expect.stringMatching(/^https:/)]);
   });
 });
 

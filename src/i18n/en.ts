@@ -114,6 +114,12 @@ export const en = {
   'mixer.muteLabel': 'Mute {part}',
   'mixer.soloLabel': 'Play only {part}',
   'error.title': 'This score could not be opened.',
+  'linkCut.title': 'The link arrived cut short',
+  'linkCut.text': 'Go back to WhatsApp, tap Read more and then the blue link at the end of the message.',
+  'linkCut.readMore': 'Read more',
+  'linkCut.artTitle': 'Rehearsal',
+  'linkCut.art': 'Drawing in two steps: 1, the WhatsApp message with Read more marked; 2, the whole message, with the blue link at its end marked.',
+  'linkCut.share': 'With Chorus installed on Android, you can also hold the message, tap Share and choose Chorus.',
   'error.not-xml': 'The file is not valid XML.',
   'error.not-musicxml': 'The file is XML but not MusicXML.',
   'error.timewise-unsupported': 'This MusicXML uses the "timewise" layout, which is not supported yet. Export it again as standard (partwise) MusicXML.',
@@ -177,7 +183,6 @@ export const en = {
   'link.partsAdded': 'Added to {title}: {parts}.',
   'link.moreParts': 'This song has more parts in another link.',
   'error.link-old': 'This link is from an earlier version of Chorus. Ask the conductor for a new link.',
-  'error.link-cut': 'This link arrived cut short. In WhatsApp, go back to the message, tap Read more until all of it shows, and open the link again. With Chorus installed on Android, you can also hold the message, tap Share and choose Chorus.',
   'shareFile.menu': 'Download a file to send (.html)',
   'shareFile.split': 'Or download a file with the whole score (.html) and send it as a document',
   'shareFile.open': 'Open in Chorus',
@@ -187,7 +192,7 @@ export const en = {
   'shareFile.notChorus': 'This page is not a Chorus score.',
   'shareTarget.nothing': 'Chorus received nothing it can open. Share the score file (.html, .musicxml, .mxl or .mscz).',
   'shareFile.howTo': 'For singers on Android with Chorus installed: in WhatsApp, press and hold the file, tap Share and choose Chorus.',
-  'share.readMore': 'Tap *Read more* before opening the link.',
+  'share.readMore': 'Tap *Read more*, then the blue link ↓',
 } as const;
 
 export type MessageKey = keyof typeof en;

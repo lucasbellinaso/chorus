@@ -31,6 +31,7 @@ import { nextAb, type AbStage } from './ab-loop';
 import { iconSvg, type IconName } from './icons';
 import { type InstallPromptEvent, installSnoozed, isInstalled, snoozeInstall } from './install';
 import { compactPartName, displayPartName, emphasizedPartIds, isVoiceOn, shortPartName, voiceColumns, leadVoices, modeAfterVoiceTap, shownPartIds, toggleMode, toggleVoice, voiceMix, type VoiceChoice, type VoiceMode, voiceInitials, voiceKind, type InstrumentSetting } from './voice-select';
+import { readMoreArt } from './read-more-art';
 import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalSettings } from './url-state';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
@@ -116,6 +117,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const progressBar = loadingBar(loading, () => t('loading.label'));
   let scoreTask: LoadingTask | undefined;
   let playQueued = false;
+  // The last score asked for could not be opened (no 'Carregando' title then).
+  let loadFailed = false;
   const state: State = {
     mix: {},
     voices: [],
@@ -400,6 +403,25 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const splitFile = el('button', { type: 'button', class: 'button split-file' });
   splitSheet.append(splitHead, splitText, splitAuto, splitStatus, splitChoose, splitManual, splitFile);
   root.replaceChildren(progressBar, header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, aboutSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
+  // When a link arrives cut (WhatsApp folds a long message under "Ler
+  // mais"), a drawing shows where to tap instead of a paragraph of text.
+  const linkHelp = el('section', { class: 'panel link-help', hidden: '', 'aria-live': 'polite' });
+  const linkHelpTitle = el('h2');
+  const linkHelpArt = el('div', { class: 'link-help-art' });
+  const linkHelpText = el('p', { class: 'link-help-text' });
+  const linkHelpShare = el('p', { class: 'hint' });
+  linkHelp.append(linkHelpTitle, linkHelpArt, linkHelpText, linkHelpShare);
+  notation.before(linkHelp);
+  /** Shows or hides the help; the empty score box hides while it shows. */
+  function showLinkHelp(on: boolean): void {
+    linkHelp.hidden = !on;
+    notation.hidden = on && !state.score;
+    if (!on) return;
+    linkHelpTitle.textContent = t('linkCut.title');
+    linkHelpArt.innerHTML = readMoreArt({ readMore: t('linkCut.readMore'), title: t('linkCut.artTitle') }, t('linkCut.art'));
+    linkHelpText.textContent = t('linkCut.text');
+    linkHelpShare.textContent = t('linkCut.share');
+  }
   document.body.classList.add('has-transport-bar');
   // The score box is sized to fit between the top of the window and this bar.
   const setBarHeight = () => document.documentElement.style.setProperty('--transport-height', `${bar.offsetHeight}px`);
@@ -960,7 +982,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function renderStatic(): void {
     shownPosition = shownMeasure = ''; // texts may be in a new language
-    title.textContent = state.score?.title || (state.score ? '' : t('score.loading'));
+    title.textContent = state.score?.title || (state.score || loadFailed ? '' : t('score.loading'));
     menuScoreTitle.textContent = state.score?.title ?? '';
     renderScoreInfo();
     menuScore.hidden = !state.score;
@@ -1806,6 +1828,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       restMs = 0;
       nameAddedParts(score);
       state.score = score;
+      loadFailed = false;
+      showLinkHelp(false);
       state.timeline = buildTimeline(score);
       state.isDemo = info.isDemo;
       state.scorePath = info.scorePath;
@@ -1847,6 +1871,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       applyPreferredVoice(score);
     } catch (error) {
       console.error(error);
+      if (!state.score) loadFailed = true;
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
       renderStatic();
     } finally {
@@ -2215,6 +2240,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       await loadBytes(new Uint8Array(await response.arrayBuffer()), path, { isDemo, scorePath: path });
     } catch (error) {
       console.error(error);
+      loadFailed = true;
       status.textContent = `${t('error.title')} ${t(errorMessageKey(error))}`;
       renderStatic();
     } finally {
@@ -2237,8 +2263,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     } catch (error) {
       console.error(error);
       const code = error instanceof ImportError ? error.code : '';
-      const key = code === 'link-cut' ? 'error.link-cut' : code === 'link-old' ? 'error.link-old' : 'error.link';
-      status.textContent = `${t('error.title')} ${t(key)}`;
+      loadFailed = true;
+      if (code === 'link-cut') {
+        status.textContent = '';
+        showLinkHelp(true);
+      } else status.textContent = `${t('error.title')} ${t(code === 'link-old' ? 'error.link-old' : 'error.link')}`;
       renderStatic();
     } finally {
       endScore();
