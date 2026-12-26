@@ -14,6 +14,20 @@ export const MIN_TEMPO = 0.25;
 export const MAX_TEMPO = 2;
 /** A note counts as held across a start or jump when this much of it lies on each side. */
 const HELD_MIN_MS = 100;
+/** Most notes a scrub step plays at once (the latest ones passed). */
+const SCRUB_MAX_NOTES = 8;
+/** Longest a scrubbed note lasts (s): short, so fast moves stay clear. */
+const SCRUB_NOTE_MAX_SEC = 0.4;
+
+/**
+ * Loudness of scrubbed notes for a speed against the normal one: full up to
+ * twice as fast, then softer as it speeds up, silent beyond 16 times.
+ */
+export function scrubGain(speed: number): number {
+  if (!(speed > 0) || speed > 16) return 0;
+  return Math.min(1, 2 / speed);
+}
+
 /** How long after play the start position is held while the clock catches up (s). */
 const START_HOLD_SEC = 0.5;
 
@@ -160,7 +174,7 @@ export class Player {
   private loopRange: LoopRange | null = null;
   private endListeners = new Set<() => void>();
   /** Position playback started from, held until the sound from it is heard. */
-  private startFloor: { ms: number; until: number } | null = null;
+  private startFloor: { ms: number; until: number; at: number; movingAt: number } | null = null;
   /** Last position reported while playing, to hide tiny backward wobbles. */
   private lastHeardMs = -1;
   private metronome: MetronomeSettings = { ...DEFAULT_METRONOME };
@@ -236,15 +250,23 @@ export class Player {
     this.applyLoop();
   }
 
-  async play(): Promise<void> {
+  /**
+   * Starts playing from the current position. `movingAt` (ms of score per
+   * second) is for music already moving on screen, as when a dragged score
+   * is let go: playback starts ahead by the time until it is heard, and the
+   * position keeps moving at that speed meanwhile instead of standing still.
+   */
+  async play(movingAt = 0): Promise<void> {
     if (!this.timeline) return;
     await this.backend.start();
     const t = this.backend.transport;
     if (t.state === 'started') return;
     if (!this.loopRange && this.positionMs >= this.timeline.durationMs) t.ticks = 0;
+    if (movingAt > 0) this.seek(this.positionMs + this.lagSec * movingAt);
     this.primeDynamics(this.positionMs);
-    this.backend.unmute?.(this.backend.currentTime());
-    this.startFloor = { ms: this.positionMs, until: this.backend.currentTime() + START_HOLD_SEC };
+    const now = this.backend.currentTime();
+    this.backend.unmute?.(now);
+    this.startFloor = { ms: this.positionMs, until: now + START_HOLD_SEC, at: now, movingAt };
     this.resumeHeldAt(this.positionMs);
     // The music starts at once; the metronome clicks only when it is on.
     t.start();
@@ -292,6 +314,12 @@ export class Player {
     }, now + 0.2);
   }
 
+  /** Seconds between scheduling a sound and hearing it. */
+  get lagSec(): number {
+    const now = this.backend.currentTime();
+    return Math.max(0, now - (this.backend.heardTime?.() ?? now - this.backend.outputLatency()));
+  }
+
   get playing(): boolean {
     return this.backend.transport.state === 'started';
   }
@@ -312,7 +340,12 @@ export class Player {
     // Just after play, the time being heard is still before the start, where
     // the clock reads the old position (often 0): hold the start position
     // instead of flashing back.
-    if (this.startFloor && heard < this.startFloor.until) ms = Math.max(ms, this.startFloor.ms);
+    const floor = this.startFloor;
+    if (floor && heard < floor.until) {
+      // Moving music (a dragged score let go) keeps moving until its start is heard.
+      if (floor.movingAt > 0 && heard < floor.at) ms = floor.ms - (floor.at - heard) * floor.movingAt;
+      else ms = Math.max(ms, floor.ms);
+    }
     // Clock estimates can step back by a few ms; a real jump back (loop,
     // seek) is far larger.
     if (ms < this.lastHeardMs && this.lastHeardMs - ms < 80) return this.lastHeardMs;
@@ -357,6 +390,27 @@ export class Player {
   private triggerHeld(ms: number, time: number): void {
     for (const note of this.heldAt(ms)) {
       this.voices.get(note.partId)?.trigger(note.midi, (note.endMs - ms) / 1000 / this.tempo, time);
+    }
+  }
+
+  /**
+   * While the score is dragged with the music held, like a DJ moving a
+   * record: plays at once, short, the notes whose start the playhead passed
+   * going forward from fromMs to toMs (nothing going back). `speed` is how
+   * fast the score moves against its normal speed (1 = as it plays); faster
+   * is softer, and very fast is silent.
+   */
+  scrub(fromMs: number, toMs: number, speed: number): void {
+    if (!this.timeline || toMs <= fromMs || this.playing) return;
+    const gain = scrubGain(speed);
+    if (gain <= 0) return;
+    const crossed = this.timeline.notes.filter((n) => n.startMs > fromMs && n.startMs <= toMs);
+    if (crossed.length === 0) return;
+    const now = this.backend.currentTime();
+    this.backend.unmute?.(now);
+    for (const note of crossed.slice(-SCRUB_MAX_NOTES)) {
+      const seconds = (note.endMs - note.startMs) / 1000 / this.tempo / Math.max(speed, 0.5);
+      this.voices.get(note.partId)?.trigger(note.midi, Math.min(SCRUB_NOTE_MAX_SEC, seconds), now, note.accent * gain);
     }
   }
 

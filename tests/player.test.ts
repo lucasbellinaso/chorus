@@ -374,3 +374,40 @@ describe('instant pause', () => {
     expect([...voices.values()].map((v) => v.releases)).toEqual(before.map((n) => n + 1));
   });
 });
+
+describe('dragging the held music, like a DJ', () => {
+  it('plays the notes passed going forward, short, and nothing going back', async () => {
+    const { player, voices, timeline, fades } = setup();
+    const count = () => [...voices.values()].reduce((n, v) => n + v.triggers.length, 0);
+    const firstAfter = timeline.notes.find((n) => n.startMs > 0)!.startMs;
+    player.scrub(0, firstAfter, 1);
+    const passed = timeline.notes.filter((n) => n.startMs > 0 && n.startMs <= firstAfter).length;
+    expect(count()).toBe(passed);
+    expect([...voices.values()].flatMap((v) => v.triggers).every(([, sec]) => sec <= 0.4)).toBe(true);
+    expect(fades.at(-1)?.[0]).toBe('unmute');
+    player.scrub(firstAfter, 0, 1); // back: silent
+    expect(count()).toBe(passed);
+    player.scrub(0, firstAfter, 40); // far too fast: silent
+    expect(count()).toBe(passed);
+  });
+
+  it('starts moving music ahead by the time until it is heard, and keeps it moving meanwhile', async () => {
+    const { transport, player, setClock } = setup();
+    setClock(10);
+    player.seek(4000);
+    await player.play(1000);
+    transport.ticksAt = () => 0; // the clock has not reached the start yet
+    expect(player.positionMs).toBeCloseTo(4000, 0); // output latency 0.05 s
+    setClock(10.03);
+    expect(player.positionMs).toBeCloseTo(4030, 0);
+  });
+
+  it('gets softer the faster the score moves', async () => {
+    const { scrubGain } = await import('../src/audio/player');
+    expect(scrubGain(1)).toBe(1);
+    expect(scrubGain(2)).toBe(1);
+    expect(scrubGain(8)).toBeCloseTo(0.25);
+    expect(scrubGain(20)).toBe(0);
+    expect(scrubGain(0)).toBe(0);
+  });
+});

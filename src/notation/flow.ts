@@ -319,3 +319,18 @@ export function flingTravel(total: number, tSec: number, tau = FLING_TAU_SEC): n
 export function flingDone(total: number, tSec: number, tau = FLING_TAU_SEC): boolean {
   return Math.abs(total) * Math.exp(-Math.max(0, tSec) / tau) < 0.5;
 }
+
+/**
+ * Playback time tSec after letting go of the score while the music plays,
+ * like a record let go: its speed (ms of score per second) eases from the
+ * release speed back to the normal one, with the fling's time constant.
+ */
+export function spinUpAt(fromMs: number, releaseSpeed: number, normalSpeed: number, tSec: number, tau = FLING_TAU_SEC): number {
+  const t = Math.max(0, tSec);
+  return fromMs + normalSpeed * t + (releaseSpeed - normalSpeed) * tau * (1 - Math.exp(-t / tau));
+}
+
+/** Whether the record let go is back at its normal speed (< 15 ms of score still to make up). */
+export function spinUpDone(releaseSpeed: number, normalSpeed: number, tSec: number, tau = FLING_TAU_SEC): boolean {
+  return Math.abs(releaseSpeed - normalSpeed) * tau * Math.exp(-Math.max(0, tSec) / tau) < 15;
+}
