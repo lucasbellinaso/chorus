@@ -7,6 +7,13 @@ import type { Score } from '../model/score';
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
 const PAGE_WIDTH_PX = 794; // A4 width at 96 px per inch
+/**
+ * Size of the music on the page. At OSMD's own size a staff is about 10.6 mm
+ * tall on A4, so a page held two or three systems. At 0.7 it is about
+ * 7.4 mm, still a little larger than most printed choral scores (6 to 7 mm),
+ * so it stays easy to read for older singers.
+ */
+export const PDF_ZOOM = 0.7;
 
 export interface PdfRequest {
   xml: string;
@@ -20,6 +27,17 @@ export function pdfFileName(score: Score, partIds?: string[]): string {
   const names = partIds?.length ? score.parts.filter((p) => partIds.includes(p.id)).map((p) => p.name) : [];
   const base = [score.title || 'Chorus', ...names].join(' - ');
   return `${base.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Chorus'}.pdf`;
+}
+
+/**
+ * Whether to draw the movement title under the title: not when it only
+ * repeats it, as MuseScore files often do.
+ */
+export function showSubtitle(xml: string): boolean {
+  const text = (tag: string) => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml)?.[1]?.trim() ?? '';
+  const work = text('work-title');
+  const movement = text('movement-title');
+  return !!movement && movement !== work;
 }
 
 /** Builds the PDF and returns it as a Blob. */
@@ -40,7 +58,7 @@ export async function buildScorePdf(request: PdfRequest): Promise<Blob> {
       pageFormat: 'A4_P',
       pageBackgroundColor: '#FFFFFF',
       drawTitle: true,
-      drawSubtitle: true,
+      drawSubtitle: showSubtitle(request.xml),
       drawComposer: true,
       drawLyricist: true,
       drawCredits: true,
@@ -49,6 +67,7 @@ export async function buildScorePdf(request: PdfRequest): Promise<Blob> {
       disableCursor: true,
     });
     await osmd.load(request.xml);
+    osmd.Zoom = PDF_ZOOM;
     const wanted = new Set(request.partIds ?? []);
     if (wanted.size > 0) {
       request.score.parts.forEach((part, i) => {
