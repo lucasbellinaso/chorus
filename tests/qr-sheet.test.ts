@@ -24,7 +24,7 @@ describe('QR code sheet', () => {
   });
 
   it('makes one A4 page per code', async () => {
-    const blob = buildQrSheet({ title: 'Ave Verum Corpus', composer: 'William Byrd', pages: [{ heading: 'Parte 1 de 2: Soprano', link: link(900) }, { heading: 'Parte 2 de 2: Baixo', link: link(900) }], caption: 'Aponte a câmera do celular', joinHint: 'Leia os 2 QR codes' });
+    const blob = buildQrSheet({ title: 'Ave Verum Corpus', composer: 'William Byrd', pages: [{ heading: 'Parte 1 de 2: Soprano', link: link(900) }, { heading: 'Parte 2 de 2: Baixo', link: link(900) }], caption: 'Aponte a câmera do celular', joinHint: 'Leia os 2 QR codes', site: 'lucasbellinaso.github.io/chorus' });
     const text = new TextDecoder('latin1').decode(new Uint8Array(await blob.arrayBuffer()));
     expect((text.match(/\/Type \/Page\b/g) ?? []).length).toBe(2);
     expect(qrFileName('Ave Verum: Corpus', 'QR code')).toBe('Ave Verum_ Corpus - QR code.pdf');

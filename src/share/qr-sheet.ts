@@ -74,6 +74,55 @@ export interface QrSheetRequest {
   caption: string;
   /** Line for a piece in several codes (read them all). */
   joinHint: string;
+  /** Address of the Chorus site, written under the code beside the logo. */
+  site: string;
+}
+
+/** Points of an ellipse (or an arc of one) rotated by deg, for a polygon. */
+function ellipsePoints(cx: number, cy: number, rx: number, ry: number, deg = 0, from = 0, to = 2 * Math.PI, steps = 32): Array<[number, number]> {
+  const r = (deg * Math.PI) / 180;
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const a = from + ((to - from) * i) / steps;
+    const x = rx * Math.cos(a);
+    const y = ry * Math.sin(a);
+    return [cx + x * Math.cos(r) - y * Math.sin(r), cy + x * Math.sin(r) + y * Math.cos(r)] as [number, number];
+  });
+}
+
+/** A filled polygon through points (mm). */
+function polygon(pdf: jsPDF, points: Array<[number, number]>): void {
+  const [first, ...rest] = points;
+  if (!first) return;
+  let [px, py] = first;
+  const deltas = rest.map(([x, y]) => {
+    const d = [x - px, y - py];
+    [px, py] = [x, y];
+    return d;
+  });
+  pdf.lines(deltas, first[0], first[1], [1, 1], 'F', true);
+}
+
+/**
+ * The Chorus icon (public/icons/chorus.svg, a choir under a staff with one
+ * note) drawn as vector shapes, size mm wide, top left at x, y.
+ */
+export function drawLogo(pdf: jsPDF, x: number, y: number, size: number): void {
+  const k = size / 90; // the icon is drawn on a 90 × 90 grid
+  const at = (px: number, py: number): [number, number] => [x + px * k, y + py * k];
+  pdf.setFillColor(27, 58, 82);
+  pdf.roundedRect(x, y, size, size, 20 * k, 20 * k, 'F');
+  // Staff lines: white at 70% over the blue.
+  pdf.setDrawColor(187, 196, 203);
+  pdf.setLineWidth(1.5 * k);
+  for (let line = 12; line <= 40; line += 7) pdf.line(...at(12, line), ...at(78, line));
+  pdf.setFillColor(62, 207, 142);
+  polygon(pdf, ellipsePoints(42, 29.5, 5.5, 4, -20).map(([px, py]) => at(px, py)));
+  pdf.rect(...at(45.3, 6), 2.5 * k, 23 * k, 'F');
+  pdf.setFillColor(255, 255, 255);
+  for (const [cx, cy, r, body] of [[22, 58, 6, 10], [68, 58, 6, 10], [45, 55, 6.5, 11.5]] as const) {
+    pdf.circle(...at(cx, cy), r * k, 'F');
+    polygon(pdf, ellipsePoints(cx, 80, body, body, 0, Math.PI, 2 * Math.PI).map(([px, py]) => at(px, py)));
+  }
 }
 
 /** The sheet as a PDF: an A4 page per code, title on top, code in the middle. */
@@ -121,6 +170,16 @@ export function buildQrSheet(request: QrSheetRequest): Blob {
       pdf.setFontSize(12);
       pdf.text(request.joinHint, pageWidth / 2, y + 8, { align: 'center', maxWidth: QR_BOX_MM });
     }
+    // The Chorus logo and the site's address, centred together at the foot.
+    const logo = 12;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(14);
+    pdf.setTextColor(27, 58, 82);
+    const siteWidth = pdf.getTextWidth(request.site);
+    const rowLeft = (pageWidth - (logo + 4 + siteWidth)) / 2;
+    const rowTop = 297 - 18 - logo;
+    drawLogo(pdf, rowLeft, rowTop, logo);
+    pdf.text(request.site, rowLeft + logo + 4, rowTop + logo / 2, { baseline: 'middle' });
   });
   return pdf.output('blob');
 }
