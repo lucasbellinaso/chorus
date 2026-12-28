@@ -1,21 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TunerCapture, HIGH_PASS_HZ, LOW_PASS_HZ, BUTTERWORTH_Q_DB, tunerPassband } from '../src/tuner/capture';
+import { BAND_Q, BAND_SECTIONS, octaveCenters } from '../src/tuner/octave-bank';
+import { TunerCapture, HIGH_PASS_HZ, LOW_PASS_HZ, BUTTERWORTH_Q_DB } from '../src/tuner/capture';
 
 function fake() {
   const track = { stop: vi.fn(), addEventListener: vi.fn() };
   const stream = { getTracks: () => [track] } as unknown as MediaStream;
-  const analyser = { fftSize: 0, disconnect: vi.fn(), getFloatTimeDomainData: vi.fn() };
+  const analysers = Array.from({ length: 4 }, () => ({ fftSize: 0, disconnect: vi.fn(), getFloatTimeDomainData: vi.fn() }));
+  let nextAnalyser = 0;
   const source = { connect: vi.fn(), disconnect: vi.fn() };
   const filter = () => ({ type: '', frequency: { value: 0 }, Q: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() });
-  const filters = Array.from({ length: 4 }, filter);
+  const filters = Array.from({ length: 4 + 3 * BAND_SECTIONS }, filter);
   let nextFilter = 0;
   const createBiquadFilter = vi.fn(() => filters[nextFilter++]!);
   const context = {
     sampleRate: 48000, state: 'running', resume: vi.fn(async () => undefined), close: vi.fn(async () => undefined),
-    createBiquadFilter, createAnalyser: () => analyser, createMediaStreamSource: () => source,
+    createBiquadFilter, createAnalyser: () => analysers[nextAnalyser++]!, createMediaStreamSource: () => source,
   };
   const deps = { context: vi.fn(() => context as unknown as AudioContext), microphone: vi.fn(async () => stream) };
-  return { track, stream, analyser, filters, source, context, deps };
+  return { track, stream, analysers, filters, source, context, deps };
 }
 
 describe('microphone capture lifetime', () => {
@@ -28,16 +30,28 @@ describe('microphone capture lifetime', () => {
     expect(f.source.connect).toHaveBeenCalledExactlyOnceWith(f.filters[0]);
     for (let i = 0; i < 4; i++) {
       const node = f.filters[i]!;
-      expect(node.connect).toHaveBeenCalledExactlyOnceWith(f.filters[i + 1] ?? f.analyser);
+      if (i < 3) expect(node.connect).toHaveBeenCalledExactlyOnceWith(f.filters[i + 1]);
+      else expect(node.connect).toHaveBeenCalledWith(f.analysers[0]);
       expect(node.type).toBe(i < 2 ? 'highpass' : 'lowpass');
       expect(node.frequency.value).toBe(i < 2 ? HIGH_PASS_HZ : LOW_PASS_HZ);
       expect(node.Q.value).toBeCloseTo(BUTTERWORTH_Q_DB[i % 2]!);
+    }
+    for (let band = 0; band < 3; band++) {
+      const start = 4 + band * BAND_SECTIONS;
+      expect(f.filters[3]!.connect).toHaveBeenCalledWith(f.filters[start]);
+      for (let section = 0; section < BAND_SECTIONS; section++) {
+        const filter = f.filters[start + section]!;
+        expect(filter.type).toBe('bandpass');
+        expect(filter.Q.value).toBeCloseTo(BAND_Q);
+        expect(filter.connect).toHaveBeenCalledExactlyOnceWith(section + 1 === BAND_SECTIONS ? f.analysers[band + 1] : f.filters[start + section + 1]);
+      }
     }
     capture.stop();
     expect(capture.state).toBe('off');
     expect(f.track.stop).toHaveBeenCalledOnce();
     expect(f.source.disconnect).toHaveBeenCalledOnce();
     for (const node of f.filters) expect(node.disconnect).toHaveBeenCalledOnce();
+    for (const analyser of f.analysers) expect(analyser.disconnect).toHaveBeenCalledOnce();
     expect(f.context.close).toHaveBeenCalledOnce();
   });
   it('tracks the target pitch while preserving both octaves and margin', async () => {
@@ -45,18 +59,14 @@ describe('microphone capture lifetime', () => {
     const capture = new TunerCapture(vi.fn(), f.deps);
     capture.setTargetHz(440);
     await capture.start();
-    const a = tunerPassband(440, 48000);
-    expect(a.low).toBeLessThan(220);
-    expect(a.high).toBeGreaterThan(880);
-    expect(a.high).toBeLessThan(1175);
-    expect(f.filters.map(node => node.frequency.value)).toEqual([a.low, a.low, a.high, a.high]);
+    expect(octaveCenters(440, 48000)).toEqual([220, 440, 880]);
+    expect(f.filters.slice(4).map(node => node.frequency.value)).toEqual([220, 220, 220, 440, 440, 440, 880, 880, 880]);
     capture.setTargetHz(220);
-    const b = tunerPassband(220, 48000);
-    expect(b.low).toBeCloseTo(a.low / 2);
-    expect(b.high).toBeCloseTo(a.high / 2);
-    expect(f.filters.map(node => node.frequency.value)).toEqual([b.low, b.low, b.high, b.high]);
+    expect(f.filters.slice(4).map(node => node.frequency.value)).toEqual([110, 110, 110, 220, 220, 220, 440, 440, 440]);
+    expect(f.filters.slice(0, 4).map(node => node.frequency.value)).toEqual([HIGH_PASS_HZ, HIGH_PASS_HZ, LOW_PASS_HZ, LOW_PASS_HZ]);
     capture.setTargetHz(undefined);
-    expect(f.filters.map(node => node.frequency.value)).toEqual([HIGH_PASS_HZ, HIGH_PASS_HZ, LOW_PASS_HZ, LOW_PASS_HZ]);
+    expect(octaveCenters(undefined, 48000)).toEqual([undefined, undefined, undefined]);
+    expect(capture.sample()).toBeNull();
     capture.stop();
   });
   it('stops a stream arriving after the user cancels permission', async () => {
