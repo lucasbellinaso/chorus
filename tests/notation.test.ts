@@ -99,6 +99,21 @@ describe('render map matching rules', () => {
 });
 
 describe('individual-part view', () => {
+  it('keeps an exact glyph tap even without pointer coordinates', async () => {
+    const { NotationView } = await import('../src/notation/osmd-view');
+    const xml = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'offsetWidth', { value: 800 });
+    document.body.append(container);
+    const view = new NotationView(container);
+    await view.load(xml, parseMusicXml(xml));
+    const [id, glyphs] = [...view.renderMap.elements][0]!;
+    let resolved: string | undefined;
+    container.addEventListener('click', event => { resolved = view.eventAtTap(event); });
+    glyphs[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    expect(resolved).toBe(id);
+  });
+
   it('draws only the chosen voice and links every one of its notes', async () => {
     const { NotationView } = await import('../src/notation/osmd-view');
     const xml = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
