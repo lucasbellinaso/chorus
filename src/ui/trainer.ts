@@ -5,7 +5,8 @@
 import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
 import { isAppleTouch, keepAudible, releaseAudible } from '../audio/ios-audio';
 import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBackend, type MetronomeSettings } from '../audio/player';
-import { prefetchSamples, sampleFilesFor } from '../audio/samples';
+import { offlineSampleDecoder, prefetchSamples, sampleFilesFor } from '../audio/samples';
+import { PLAY_SAMPLE_BUDGET_MS, waitAtMost } from '../audio/prepare';
 import { LoadingTracker, loadingBar, type LoadingTask } from './loading-bar';
 import { retryImport } from './retry-import';
 import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
@@ -41,7 +42,7 @@ import { TEMPO_MAX, TEMPO_MIN, parseSettings, serializeSettings, type RehearsalS
 import { FLING_MIN_SPEED, flingDistance, flingDone, flingTravel, releaseSpeed, spinUpAt, spinUpDone } from '../notation/flow';
 
 export const DEMO_SCORE_URL = 'scores/demo-satb.musicxml';
-/** Longest wait for the recorded sounds before playing with synthesized ones. */
+/** Stop showing the background loading bar if a download hangs. */
 const SOUND_TIMEOUT_MS = 15000;
 /** How far a finger moves sideways before it drags the score instead of tapping. */
 const DRAG_START_PX = 10;
@@ -784,7 +785,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.xml = xml;
       state.score = score;
       state.timeline = buildTimeline(score);
-      if (state.player) await prepareSounds(state.player);
+      if (state.player) void prepareSounds(state.player);
+      else prefetchSounds();
       state.player?.load(state.timeline, score.parts);
       for (const part of score.parts) state.player?.setMix(part.id, getMix(part.id));
       state.player?.setLeadVoices(leadVoices(voiceChoice()));
@@ -1268,24 +1270,18 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     lastMeasure = -1; // reveal the sounding notes again once the page has moved
   }
 
-  /** Downloads the recorded sounds the open score needs, giving up after a while. */
-  async function prepareSounds(player: Player): Promise<void> {
-    if (!state.timeline || !state.score) return;
+  /** Start instrument preparation in the background. The loading bar has
+   * its own timeout, independent of the short optional Play budget. */
+  function prepareSounds(player: Player): Promise<void> {
+    if (!state.timeline || !state.score) return Promise.resolve();
     const timeline = state.timeline;
     const parts = state.score.parts;
     const task = loading.start(1);
-    let timer = 0;
-    const timeout = new Promise<void>((resolve) => {
-      timer = window.setTimeout(resolve, SOUND_TIMEOUT_MS);
-    });
-    try {
-      await Promise.race([player.prepare(timeline, parts), timeout]);
-    } catch (error) {
+    const work = player.prepare(timeline, parts).catch(error => {
       console.warn('recorded sounds unavailable, using synthesized ones', error);
-    } finally {
-      window.clearTimeout(timer);
-      task.done();
-    }
+    });
+    void waitAtMost(work, SOUND_TIMEOUT_MS).finally(() => task.done());
+    return work;
   }
 
   let pendingPlayer: Promise<Player> | undefined;
@@ -1306,7 +1302,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     let preparedTimeline: PlaybackTimeline | undefined;
     do {
       preparedTimeline = state.timeline;
-      await prepareSounds(player);
+      await waitAtMost(prepareSounds(player), PLAY_SAMPLE_BUDGET_MS);
     } while (preparedTimeline !== state.timeline);
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
@@ -2232,12 +2228,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       high = Math.max(high, note.midi);
     }
     const files = sampleFilesFor(score.parts, low, high).map((f) => f.file);
-    void loading.track((task) => prefetchSamples(files, (done, total) => task.progress(total ? done / total : 1)), 2);
+    // Download/import while notation is being laid out, not on the first Play.
+    if (!options.backend) {
+      void retryImport(() => import('../audio/tone-backend')).then(module => module.preloadTone()).catch(() => undefined);
+    }
+    void loading.track((task) => waitAtMost(prefetchSamples(files,
+      (done, total) => task.progress(total ? done / total : 1), undefined, offlineSampleDecoder()), SOUND_TIMEOUT_MS), 2);
   }
 
   async function loadBytes(bytes: Uint8Array, name: string, info: { isDemo: boolean; scorePath?: string; fromLink?: boolean; song?: SavedSong; piece?: PieceInfo }): Promise<void> {
     const task = beginScore();
-    let opened = false;
     try {
       const { score, xml } = await openScore(bytes, name);
       task.progress(0.35);
@@ -2271,7 +2271,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
       abStart = null;
       applyPending(score);
-      if (state.player) await prepareSounds(state.player);
+      if (state.player) void prepareSounds(state.player);
+      else prefetchSounds();
       state.player?.load(state.timeline, score.parts);
       state.player?.setTempo(state.tempo / 100);
       // Every part at its level for the mode (instruments softer than the
@@ -2284,7 +2285,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       renderStatic();
       task.progress(0.5);
       await showNotation(xml, score, task);
-      opened = true;
       renderHighlight();
       saveSettings();
       if (!info.isDemo) await rememberSong(score, xml, info.song);
@@ -2299,8 +2299,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       say(status, () => `${t('error.title')} ${t(errorMessageKey(error))}`);
       renderStatic();
     } finally {
-      // The sounds start first, so the bar goes on from where it is.
-      if (opened) prefetchSounds();
       endScore();
     }
   }

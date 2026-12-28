@@ -74,6 +74,37 @@ export function sampleFilesFor(parts: readonly Part[], low: number, high: number
 // Downloads shared by the early fetch (right after a score opens, before
 // anyone presses play) and the audio engine, so each file comes once.
 const downloads = new Map<string, Promise<ArrayBuffer>>();
+const decoded = new Map<string, Promise<AudioBuffer>>();
+type SampleDecoder = (bytes: ArrayBuffer) => Promise<AudioBuffer>;
+
+/** Shared decode cache: a successful offline predecode is reused by the
+ * actual playback context. AudioBuffer carries its own sample rate. */
+export function decodeSample(file: string, decode: SampleDecoder, fetcher?: typeof fetch): Promise<AudioBuffer> {
+  const url = new URL(file, document.baseURI).toString();
+  let pending = decoded.get(url);
+  if (!pending) {
+    pending = fetchSample(file, fetcher).then(bytes => decode(bytes.slice(0)));
+    const entry = pending;
+    decoded.set(url, entry);
+    void entry.catch(() => { if (decoded.get(url) === entry) decoded.delete(url); });
+  }
+  return pending;
+}
+
+/** Offline decoding neither plays sound nor opens the live audio output.
+ * Browsers without this API still prefetch the compressed bytes. */
+let offlineContext: OfflineAudioContext | undefined;
+export function offlineSampleDecoder(): SampleDecoder | undefined {
+  const Ctor = globalThis.OfflineAudioContext ?? (globalThis as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  if (!Ctor) return undefined;
+  try {
+    offlineContext ??= new Ctor(1, 1, 44100);
+    const context = offlineContext;
+    return bytes => context.decodeAudioData(bytes);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The bytes of a sample file, downloaded once per visit. A failed download
@@ -97,12 +128,12 @@ export function fetchSample(file: string, fetcher: typeof fetch = fetch): Promis
  * Downloads the files, reporting how many are done; never rejects (a file
  * that fails leaves the voices with their synthesized sound).
  */
-export async function prefetchSamples(files: readonly string[], onProgress?: (done: number, total: number) => void, fetcher?: typeof fetch): Promise<void> {
+export async function prefetchSamples(files: readonly string[], onProgress?: (done: number, total: number) => void, fetcher?: typeof fetch, decode?: SampleDecoder): Promise<void> {
   let done = 0;
   onProgress?.(0, files.length);
   await Promise.all(
     files.map((file) =>
-      fetchSample(file, fetcher)
+      (decode ? decodeSample(file, decode, fetcher) : fetchSample(file, fetcher))
         .catch(() => undefined)
         .then(() => onProgress?.(++done, files.length)),
     ),
@@ -112,4 +143,5 @@ export async function prefetchSamples(files: readonly string[], onProgress?: (do
 /** Forgets the downloads (tests). */
 export function clearSampleDownloads(): void {
   downloads.clear();
+  decoded.clear();
 }

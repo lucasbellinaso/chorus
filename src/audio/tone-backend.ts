@@ -1,5 +1,5 @@
-// Tone.js implementation of AudioBackend. Tone.js is loaded only when the
-// user first presses play, so opening a score does not download audio code.
+// Tone.js implementation of AudioBackend. The module is warmed when a
+// score opens; the live context is still unlocked only in a user gesture.
 // Sound: recorded instrument samples (audio/samples.ts) once they have
 // downloaded: a choir sound for the voices, a clarinet for the voices chosen
 // for rehearsal, and piano, organ or strings for the accompaniment. Before
@@ -9,9 +9,13 @@ import type { Part } from '../model/score';
 import { SecondOrderEase } from './ease';
 import { AudioBlockedError, type AudioBackend, type ClickLike, type VoiceLike } from './player';
 import type { Timbre } from './timbre';
-import { SAMPLE_SETS, fetchSample, kindsFor, noteFileName, notesToLoad, sampleFile, sampleKindFor, type SampleKind } from './samples';
+import { SAMPLE_SETS, decodeSample, kindsFor, noteFileName, notesToLoad, sampleFile, sampleKindFor, type SampleKind } from './samples';
 
 const START_TIMEOUT_MS = 3000;
+/** Prime the module cache without starting playback. */
+export function preloadTone(): Promise<typeof import('tone')> {
+  return import('tone');
+}
 
 /**
  * context: an AudioContext created and resumed synchronously inside the
@@ -20,8 +24,10 @@ const START_TIMEOUT_MS = 3000;
  * lose it.
  */
 export async function createToneBackend(context?: AudioContext): Promise<AudioBackend> {
-  const Tone = await import('tone');
-  if (context) Tone.setContext(context);
+  const Tone = await preloadTone();
+  // Tone may create a default context on import; dispose it when adopting
+  // the actual context unlocked in the user gesture.
+  if (context) Tone.setContext(context, true);
   const transport = Tone.getTransport();
   const toneContext = Tone.getContext();
   // Every part and the metronome go through this gain, which pause fades out.
@@ -36,16 +42,25 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     const have = buffers.get(kind) ?? new Map();
     buffers.set(kind, have);
     const missing = notes.filter((n) => !have.has(n));
-    // Bytes shared with the download started when the score opened.
-    const loaded = await Promise.all(
-      missing.map(async (n) => {
-        const bytes = await fetchSample(sampleFile(kind, n));
-        const buffer = new Tone.ToneAudioBuffer(await toneContext.decodeAudioData(bytes.slice(0)));
-        return [n, buffer] as const;
-      }),
-    );
-    for (const [n, buffer] of loaded) have.set(n, buffer);
-    if (loaded.length) bufferVersion++;
+    // Reuse offline-decoded buffers, or decode in the live context if
+    // offline decoding is unsupported or failed. One failure must not
+    // discard all the usable samples for this instrument.
+    const decode = (bytes: ArrayBuffer) => toneContext.decodeAudioData(bytes);
+    const loaded = await Promise.allSettled(missing.map(async (n) => {
+      const file = sampleFile(kind, n);
+      let audio: AudioBuffer;
+      try { audio = await decodeSample(file, decode); }
+      catch { audio = await decodeSample(file, decode); }
+      return [n, new Tone.ToneAudioBuffer(audio)] as const;
+    }));
+    let changed = false;
+    for (const result of loaded) {
+      if (result.status === 'fulfilled') {
+        const [n, buffer] = result.value;
+        if (!have.has(n)) { have.set(n, buffer); changed = true; }
+      }
+    }
+    if (changed) bufferVersion++;
   }
 
   return {
@@ -53,13 +68,15 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     async start() {
       // Tone.start() can wait forever where the browser refuses to start
       // audio; give up after a few seconds and say so instead of hanging.
+      const isRunning = () => toneContext.state === 'running';
+      if (isRunning()) return;
       let timer = 0;
       const timeout = new Promise<void>((resolve) => {
         timer = window.setTimeout(resolve, START_TIMEOUT_MS);
       });
-      await Promise.race([Tone.start(), timeout]);
-      window.clearTimeout(timer);
-      if (toneContext.state !== 'running') throw new AudioBlockedError();
+      try { await Promise.race([Tone.start(), timeout]); }
+      finally { window.clearTimeout(timer); }
+      if (!isRunning()) throw new AudioBlockedError();
     },
     async prepare(parts, range) {
       await Promise.all(kindsFor(parts).map((kind) => loadSamples(kind, notesToLoad(kind, range.low, range.high))));
