@@ -6,7 +6,7 @@ import { DEFAULT_MIX, type PartMix } from '../audio/mixer';
 import { isAppleTouch, keepAudible, releaseAudible } from '../audio/ios-audio';
 import { AudioBlockedError, DEFAULT_METRONOME, Player, unlockAudio, type AudioBackend, type MetronomeSettings } from '../audio/player';
 import { offlineSampleDecoder, prefetchSamples, sampleFilesFor } from '../audio/samples';
-import { PLAY_SAMPLE_BUDGET_MS, waitAtMost } from '../audio/prepare';
+import { waitAtMost } from '../audio/prepare';
 import { LoadingTracker, loadingBar, type LoadingTask } from './loading-bar';
 import { retryImport } from './retry-import';
 import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
@@ -779,6 +779,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const score = parseMusicXml(xml);
       nameAddedParts(score);
       const position = state.player?.positionMs ?? restMs;
+      ++startRequest;
+      state.starting = false;
       clearTappedNote();
       state.player?.stop();
       state.transpose = target;
@@ -1295,15 +1297,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   async function initializePlayer(context?: AudioContext): Promise<Player> {
     const player = new Player(await loading.track(() => createBackend(context)));
-    // Recorded sounds for this piece; if they cannot be fetched the voices
-    // keep a synthesized sound, so playback never waits on them for long.
-    // If a score was changed while the first tap was loading sample data,
-    // prepare the new score before attaching the shared engine.
-    let preparedTimeline: PlaybackTimeline | undefined;
-    do {
-      preparedTimeline = state.timeline;
-      await waitAtMost(prepareSounds(player), PLAY_SAMPLE_BUDGET_MS);
-    } while (preparedTimeline !== state.timeline);
+    // Attach the engine immediately, keeping sample preparation in flight.
+    // Player.play gates transport start on the same readiness promise.
+    void prepareSounds(player);
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
     player.setLeadVoices(leadVoices(voiceChoice()));
@@ -1351,10 +1347,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   /** Plays or pauses; movingAt: see Player.play (music let go while moving). */
+  let startRequest = 0;
   async function startOrPause(movingAt = 0): Promise<void> {
     if (!state.timeline || state.starting) return;
     stopFling();
     resumeAfterDrag = false;
+    const request = ++startRequest;
     try {
       if (state.player?.playing) {
         state.player.pause();
@@ -1363,16 +1361,25 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         clearTappedNote();
         keepAudible();
         const context = state.player ? undefined : audioContext;
+        const timeline = state.timeline;
         state.starting = true;
         renderTransport();
         const player = await ensurePlayer(context);
+        if (request !== startRequest || timeline !== state.timeline) {
+          if (request === startRequest) state.starting = false;
+          renderTransport();
+          return;
+        }
         await player.play(movingAt);
+        if (request !== startRequest) return;
         state.starting = false;
+        if (!player.playing) { releaseAudible(); renderTransport(); return; }
         say(status, null);
         bringScoreIntoView();
         if (!frame) frame = requestAnimationFrame(tick);
       }
     } catch (error) {
+      if (request !== startRequest) return;
       console.error(error);
       state.starting = false;
       releaseAudible();
@@ -1401,6 +1408,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // ---- Events -------------------------------------------------------------
   playButton.addEventListener('click', () => void togglePlay());
   stopButton.addEventListener('click', () => {
+    ++startRequest;
+    state.starting = false;
+    playQueued = false;
     clearTappedNote();
     state.player?.stop();
     releaseAudible();
@@ -2199,6 +2209,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   /** Starts (or joins) the score's share of the loading bar. */
   function beginScore(): LoadingTask {
     if (!scoreTask) {
+      ++startRequest;
+      state.starting = false;
+      state.player?.stop();
       clearTappedNote();
       tunerPanel.stopCapture();
       scoreTask = loading.start(3);
