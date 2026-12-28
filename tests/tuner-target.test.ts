@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { buildTimeline } from '../src/timeline/timeline';
-import { targetAt, targetName } from '../src/tuner/target';
+import { targetAt, targetForEvent, targetName } from '../src/tuner/target';
 import { scoreXml } from './helpers';
 
 const note = (step: string, octave: number, extra = '') => `<note>${extra}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration></note>`;
@@ -18,6 +18,16 @@ describe('voice target from the heard timeline', () => {
     if (target.kind === 'note') expect(targetName(target, score, 'pt')).toBe('Dó3');
     expect(targetAt(timeline, 100, ['P1','P2'], ['P2'])).toMatchObject({ kind: 'note', midi: 67 });
   });
+  it('a tapped score note overrides voice selection using its sounding pitch', () => {
+    const tenor = timeline.events.find(event => event.partId === 'P1' && event.startMs === 0)!;
+    const soprano = timeline.events.find(event => event.partId === 'P2' && event.startMs === 0)!;
+    const rest = timeline.events.find(event => event.partId === 'P1' && event.kind === 'rest')!;
+    const chord = timeline.events.find(event => event.partId === 'P1' && event.startMs === 2000)!;
+    expect(targetForEvent(timeline, tenor.eventId)).toMatchObject({ kind: 'note', midi: 48, eventId: tenor.eventId });
+    expect(targetForEvent(timeline, soprano.eventId)).toMatchObject({ kind: 'note', midi: 67 });
+    expect(targetForEvent(timeline, rest.eventId)).toEqual({ kind: 'rest' });
+    expect(targetForEvent(timeline, chord.eventId)).toEqual({ kind: 'ambiguous' });
+  });
   it('keeps tied pitches through measure boundaries and follows repeats', () => {
     const tied = (type: string) => `<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><tie type="${type}"/></note>`;
     const repeated = parseMusicXml(scoreXml([{ id: 'P1', name: 'Tenor', measures:
@@ -28,6 +38,8 @@ describe('voice target from the heard timeline', () => {
     const second = targetAt(tl, 1100, ['P1'], []);
     expect(first).toEqual(second);
     expect(first).toMatchObject({ kind: 'note', midi: 57, startMs: 0, endMs: 2000 });
+    const continuation = tl.events.find(event => event.startMs === 1000)!;
+    expect(targetForEvent(tl, continuation.eventId)).toMatchObject({ kind: 'note', midi: 57, eventId: continuation.eventId, startMs: 1000 });
     expect(targetAt(tl, 2100, ['P1'], [])).toMatchObject({ kind: 'note', midi: 57, startMs: 2000, endMs: 4000 });
   });
   it('does not choose a pitch from rests or chords or several selected parts', () => {

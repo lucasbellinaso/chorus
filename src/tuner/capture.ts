@@ -50,7 +50,7 @@ export class TunerCapture {
     this.changed(next);
   }
 
-  /** Call only from an explicit tuner setting or playback gesture; never on link load. */
+  /** Call only from an explicit tuner setting, note tap or playback gesture; never on link load. */
   async start(): Promise<void> {
     if (this.state === 'requesting' || this.state === 'active') return;
     this.stop();
