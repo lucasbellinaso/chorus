@@ -42,8 +42,8 @@ describe('stored preferences', () => {
   it('merges changes and survives reading back', () => {
     const storage = new FakeStorage();
     savePreferences({ mode: 'only' }, storage);
-    savePreferences({ instrumentsOn: false, metronome: { on: true } }, storage);
-    expect(loadPreferences(storage)).toEqual({ mode: 'only', instrumentsOn: false, metronome: { on: true } });
+    savePreferences({ instrumentsOn: false, noteNames: true, metronome: { on: true } }, storage);
+    expect(loadPreferences(storage)).toEqual({ mode: 'only', instrumentsOn: false, noteNames: true, metronome: { on: true } });
   });
 
   it('starts over with Restaurar padrões and ignores junk', () => {

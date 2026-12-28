@@ -11,7 +11,8 @@ A conductor shares a link; singers open it on their phones and rehearse without 
 - **Library:** discover and share legally redistributable scores.
 - **Trainer:** select a voice, mix parts, adjust tempo, loop passages and follow synchronized notation and lyrics.
 - **Flow Mode:** continuous horizontal notation moving past a fixed playhead, with the active note and syllable highlighted.
-- **Recordings:** each section records its part inside Chorus; the conductor shares the score and recordings as one `.chorus` file (planned after Flow Mode).
+- **Learning aids:** optional note names, a live local vocal tuner and bundled practice scores (next approved stage).
+- **Recordings:** rehearsal packages with recorded parts are deferred; share links already meet the current need.
 - **Editor:** progressive score editing and format compatibility, after the Trainer is stable.
 
 ## First release
@@ -21,7 +22,7 @@ Prioritize mobile-friendly SATB playback and Flow Mode, using William Byrd's *Av
 Free and open source; mobile-first; static GitHub Pages hosting; no mandatory accounts or backend; progressive offline support; Portuguese, English and Spanish.
 
 ## Status
-Stage 0 (research and planning) is complete; see the [Stage 0 research report](docs/RESEARCH-STAGE0.md). Stage 1 (Trainer MVP) started on 2026-12-25 and is being built in small pull requests. No rehearsal feature is claimed to work yet; `prototype/index.html` is a visual mock-up without sound.
+Stages 0 (research), 1 (Trainer MVP) and 2 (Flow Mode) are complete; the maintainer confirmed validation on 2026-12-28. Stage 3 prioritizes optional learning aids: note names and a local vocal tuner. See the [roadmap](docs/ROADMAP.md).
 
 ## Development
 Requires Node.js 20 or later.

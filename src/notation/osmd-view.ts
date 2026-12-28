@@ -3,6 +3,8 @@
 // toggling a CSS class on their SVG groups (no re-render while playing).
 // OSMD is imported on demand so the page shell loads first.
 import type { Score } from '../model/score';
+import type { Locale } from '../i18n';
+import { withNoteNames } from './note-names';
 import type { PlaybackTimeline } from '../timeline/timeline';
 import { FlowFollower, buildFlowTrack, type FollowerSettings, flowSpeed, flowX, type FlowTrack, type MeasureSpan, flowTimeAt } from './flow';
 import { buildRenderMap, type GlyphInfo, type RenderMap } from './render-map';
@@ -111,6 +113,8 @@ export class NotationView {
   private renderTimer = 0;
   private octaveXmlDifference = 3;
   private xml = '';
+  private noteNamesLocale: Locale | undefined;
+  private loadQueue: Promise<void> = Promise.resolve();
   private layout: NotationLayout = 'page';
   private timeline: PlaybackTimeline | undefined;
   private track: FlowTrack = { times: [], xs: [], slopes: [] };
@@ -144,11 +148,19 @@ export class NotationView {
     return this.layout;
   }
 
-  async load(xml: string, score: Score, layout: NotationLayout = this.layout, timeline?: PlaybackTimeline): Promise<void> {
+  async load(xml: string, score: Score, layout: NotationLayout = this.layout, timeline?: PlaybackTimeline, noteNamesLocale?: Locale): Promise<void> {
+    // Serialize score/layout/label reloads; OSMD mutates one graphical sheet.
+    const pending = this.loadQueue.then(() => this.loadNow(xml, score, layout, timeline, noteNamesLocale));
+    this.loadQueue = pending.catch(() => undefined);
+    return pending;
+  }
+
+  private async loadNow(xml: string, score: Score, layout: NotationLayout, timeline: PlaybackTimeline | undefined, noteNamesLocale: Locale | undefined): Promise<void> {
     const { OpenSheetMusicDisplay, Pitch } = await loadOsmd();
     this.octaveXmlDifference = Pitch.OctaveXmlDifference;
     this.score = score;
     this.xml = xml;
+    this.noteNamesLocale = noteNamesLocale;
     this.layout = layout;
     this.timeline = timeline;
     this.osmd ??= new OpenSheetMusicDisplay(this.container, {
@@ -169,7 +181,7 @@ export class NotationView {
     // A score without beams (as compact links send it): group the notes by
     // the beat, as a printed score would.
     this.osmd.setOptions({ autoBeam: !/<beam[\s>]/.test(xml) });
-    await this.osmd.load(xml);
+    await this.osmd.load(noteNamesLocale ? withNoteNames(xml, score, noteNamesLocale) : xml);
     this.applySpacing(layout);
     this.applyPartVisibility();
     this.render();
@@ -250,7 +262,7 @@ export class NotationView {
       this.layout = layout;
       return;
     }
-    await this.load(this.xml, this.score, layout, this.timeline);
+    await this.load(this.xml, this.score, layout, this.timeline, this.noteNamesLocale);
   }
 
   /** Gives the playback timeline used to move the score in flow layout. */
