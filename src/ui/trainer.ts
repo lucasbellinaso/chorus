@@ -11,6 +11,8 @@ import { retryImport } from './retry-import';
 import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { withNoteNames } from '../notation/note-names';
+import { createTunerPanel } from './tuner-panel';
+import { targetAt } from '../tuner/target';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
 import type { NotationLayout, NotationView } from '../notation/osmd-view';
@@ -61,7 +63,8 @@ interface State {
   noteNames: boolean;
   /** Link-only override, distinct from the device preference. */
   noteNamesOverride?: boolean;
-  /** Reserved for the tuner panel; never starts the microphone. */
+  /** Panel visibility, distinct from microphone capture. */
+  tunerOn: boolean;
   tunerRequested?: boolean;
   hearOthers: boolean; // "Ouvir outras vozes" with "Só a minha voz"
   layout: NotationLayout;
@@ -137,6 +140,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     noteNames: initial.noteNames ?? (prefs.noteNames === true),
     noteNamesOverride: initial.noteNames,
     tunerRequested: initial.tuner,
+    tunerOn: initial.tuner ?? (prefs.tuner === true),
     instrumentSettings: {},
     metronome: { ...DEFAULT_METRONOME, ...prefs.metronome },
     mode: 'none',
@@ -281,7 +285,17 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const sheet = el('div', { class: 'sheet' });
   const playhead = el('div', { class: 'playhead', 'aria-hidden': 'true' });
   sheetFrame.append(sheet, playhead);
-  notation.append(notationStatus, sheetFrame);
+  const scoreAndTuner = el('div', { class: 'score-and-tuner' });
+  const tunerPanel = createTunerPanel(() => {
+    const ms = currentMs();
+    return {
+      target: targetAt(state.timeline, ms, voiceParts().map((part) => part.id), state.voices),
+      score: state.score, ms, playing: state.player?.playing ?? false,
+      tempoFactor: state.player?.tempoFactor ?? state.tempo / 100,
+    };
+  });
+  scoreAndTuner.append(sheetFrame, tunerPanel.element);
+  notation.append(notationStatus, scoreAndTuner);
 
   // Rehearsal settings (tempo, passage, voice volumes) open in a sheet above
   // the transport bar from its settings button.
@@ -318,12 +332,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const noteNamesBox = el('input', { type: 'checkbox', id: 'note-names' });
   const noteNamesText = el('span');
   noteNamesRow.append(noteNamesBox, noteNamesText);
+  const tunerRow = el('label', { class: 'check' });
+  const tunerBox = el('input', { type: 'checkbox', id: 'show-tuner', 'aria-controls': 'tuner-panel' });
+  const tunerText = el('span');
+  tunerRow.append(tunerBox, tunerText);
   const shareSettingsRow = el('label', { class: 'check' });
   const shareSettingsBox = el('input', { type: 'checkbox', id: 'share-settings' });
   const shareSettingsText = el('span');
   shareSettingsRow.append(shareSettingsBox, shareSettingsText);
   shareSettingsBox.addEventListener('change', () => { includeShareSettings = shareSettingsBox.checked; });
-  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, tempoNoMark, loopLabel, loopRow, loopStatus, noteNamesRow, shareSettingsRow);
+  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, tempoNoMark, loopLabel, loopRow, loopStatus, noteNamesRow, tunerRow, shareSettingsRow);
 
   const mixer = el('div', { class: 'mixer' });
   const mixerTitle = el('h3');
@@ -495,6 +513,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const before = sheetMax;
     sheetMax = available;
     sheet.style.setProperty('--sheet-max', `${available}px`);
+    scoreAndTuner.style.setProperty('--sheet-max', `${available}px`);
     if (before && state.view && state.layout === 'flow' && Math.abs(available - before) > 24) {
       window.clearTimeout(refitTimer);
       refitTimer = window.setTimeout(() => {
@@ -1105,6 +1124,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     hearOthersBox.checked = state.hearOthers;
     noteNamesText.textContent = t('settings.noteNames');
     noteNamesBox.checked = state.noteNames;
+    tunerText.textContent = t('settings.tuner');
+    tunerBox.checked = state.tunerOn;
+    tunerPanel.setVisible(state.tunerOn);
     shareSettingsText.textContent = t('settings.shareSettings');
     shareSettingsBox.checked = includeShareSettings;
     resetPrefs.textContent = t('prefs.reset');
@@ -1392,12 +1414,30 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!state.instrumentsOn) setInstruments(true);
     if (state.hearOthers) setHearOthers(false);
     state.noteNamesOverride = undefined;
+    state.tunerRequested = undefined;
+    setTuner(false);
     includeShareSettings = false;
     shareSettingsBox.checked = false;
     if (state.noteNames) setNoteNames(false);
     saveSettings();
     renderTransport();
     resetPrefsNote.textContent = t('prefs.resetDone');
+  });
+  function setTuner(on: boolean): void {
+    state.tunerOn = on;
+    tunerBox.checked = on;
+    tunerPanel.setVisible(on);
+    // Rebuild the track immediately for the new width, including when paused.
+    fitSheet();
+    state.view?.render();
+    lastMeasure = -1;
+    renderHighlight();
+  }
+  tunerBox.addEventListener('change', () => {
+    prefs = savePreferences({ tuner: tunerBox.checked });
+    state.tunerRequested = tunerBox.checked;
+    setTuner(tunerBox.checked);
+    saveSettings();
   });
   function setNoteNames(on: boolean): void {
     state.noteNames = on;
@@ -1836,7 +1876,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const settings: RehearsalSettings = {
       tempo: state.tempo,
       noteNames: state.noteNames,
-      tuner: state.tunerRequested,
+      tuner: state.tunerOn,
       ...(state.loop.on ? { loop: { from: measures[state.loop.from]?.number ?? '', to: measures[state.loop.to]?.number ?? '' } } : {}),
     };
     const base = `${location.origin}${location.pathname}${includeShareSettings ? serializeSettings(settings) : ''}`;
@@ -2093,6 +2133,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   /** Starts (or joins) the score's share of the loading bar. */
   function beginScore(): LoadingTask {
     if (!scoreTask) {
+      tunerPanel.stopCapture();
       scoreTask = loading.start(3);
       renderTransport();
     }
@@ -2156,7 +2197,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.mix = {};
       state.voices = [];
       state.noteNamesOverride = pending?.noteNames;
+      tunerPanel.stopCapture();
       state.tunerRequested = pending?.tuner;
+      state.tunerOn = pending?.tuner ?? (prefs.tuner === true);
       state.noteNames = pending?.noteNames ?? (prefs.noteNames === true);
       state.mode = 'none';
       state.instrumentsOn = prefs.instrumentsOn ?? true;
@@ -2666,6 +2709,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       void renderMenuSongs();
       if (!librarySheet.hidden) void renderLibrary();
       if (state.view) notationStatus.textContent = '';
+      tunerPanel.refresh();
       if (state.noteNames && state.xml && state.score && state.view) void showNotation(state.xml, state.score).then(renderHighlight);
     },
   };

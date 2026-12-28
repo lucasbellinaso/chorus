@@ -498,3 +498,36 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .link-help h2 { margin: 0 0 8px; font-size: 1.5rem; }
 .link-help-art svg { width: 100%; max-width: 520px; height: auto; display: block; margin: 0 auto; }
 .link-help-text { font-size: 1.3rem; line-height: 1.4; font-weight: 600; margin: 12px 0 8px; }
+
+
+/* Tuner stays next to the score, not over it: the fixed flow cursor and
+   its veil remain relative to the narrower score frame. */
+.score-and-tuner { display: flex; align-items: stretch; min-width: 0; }
+.score-and-tuner > .sheet-frame { flex: 1 1 0; min-width: 0; }
+.tuner-panel[hidden] { display: none; }
+.tuner-panel {
+  flex: 0 0 clamp(88px, 22vw, 116px); min-width: 0; max-height: var(--sheet-max, 60dvh);
+  border-left: 1px solid var(--line); background: #f7f9fc; color: var(--ink);
+  padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  text-align: center; overflow: auto; font-size: 0.76rem; overflow-wrap: anywhere;
+}
+.tuner-title { font-size: 0.9rem; }
+.tuner-target-label, .tuner-hz, .tuner-hint { color: var(--muted); font-size: 0.7rem; }
+.tuner-target { font-size: 1.25rem; line-height: 1.25; }
+.tuner-gauge { flex: 1 1 auto; display: flex; flex-direction: column; width: 100%; align-items: center; min-height: 75px; max-height: 330px; }
+.tuner-track { position: relative; flex: 1 1 auto; width: 17px; min-height: 50px; border: 1px solid #a6b4c2; border-radius: 8px; background: #e3e9ee; }
+.tuner-band { position: absolute; top: 40%; bottom: 40%; left: 0; right: 0; background: #b4e1c9; }
+.tuner-center { position: absolute; top: 50%; left: -5px; right: -5px; border-top: 1px solid #18734b; }
+.tuner-pointer { position: absolute; left: 50%; top: 50%; width: 18px; height: 10px; border: 2px solid white; border-radius: 5px; background: #ad671b; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px #ad671b; }
+.tuner-panel[data-tuning='inTune'] .tuner-pointer { background: var(--go); box-shadow: 0 0 0 1px var(--go); }
+.tuner-panel[data-tuning='inTune'] .tuner-status { color: var(--go); }
+.tuner-scale { line-height: 1; color: var(--muted); }
+.tuner-reading { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tuner-status { min-height: 1.2em; font-weight: 600; }
+.tuner-mic { min-height: 44px; width: 100%; padding: 3px; font-size: 0.75rem; font-weight: 600; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .tuner-panel { padding: 3px; gap: 2px; }
+  .tuner-panel .tuner-gauge { min-height: 50px; }
+  .tuner-panel .tuner-track { min-height: 32px; }
+  .tuner-panel .tuner-target { font-size: 1rem; }
+}
