@@ -63,10 +63,16 @@ describe('optional tuner panel', () => {
     expect(status()).toBe('Afinado');
     expect(reading()).toMatch(/^[-+]?0 ¢$/);
     expect(panel.element.querySelector('.tuner-octave')?.textContent).toBe('1 oitava abaixo');
+    expect(monitor).not.toHaveBeenCalled(); // accompaniment stays on by default
+    const sound = panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!;
+    expect(sound.textContent).toBe('Som ligado');
+    expect(sound.getAttribute('aria-pressed')).toBe('true');
+    sound.click();
     expect(monitor).toHaveBeenLastCalledWith(true);
-    panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.click();
+    expect(sound.textContent).toBe('Som desligado');
+    sound.click();
     expect(monitor).toHaveBeenLastCalledWith(false);
-    panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.click();
+    sound.click(); // verify hiding restores a deliberately muted accompaniment
     expect(monitor).toHaveBeenLastCalledWith(true);
     snapshot = { ...snapshot, target: { kind: 'rest' }, ms: 3100 };
     await vi.advanceTimersByTimeAsync(100);
@@ -84,6 +90,7 @@ describe('optional tuner panel', () => {
     panel.activate(); // a new explicit gesture resumes after returning
     await vi.advanceTimersByTimeAsync(350);
     expect(deps.microphone).toHaveBeenCalledTimes(2);
+    expect(sound.textContent).toBe('Som ligado');
     panel.setVisible(false);
     expect(track.stop).toHaveBeenCalledTimes(2);
     panel.activate(); // a hidden tuner cannot capture

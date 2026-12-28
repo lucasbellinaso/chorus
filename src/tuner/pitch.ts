@@ -35,10 +35,48 @@ export class PitchDetector {
   private hasPitch = false;
 
   estimate(samples: Float32Array, sampleRate: number): PitchEstimate | null {
-    const result = this.estimateFrame(samples, sampleRate, this.hasPitch ? RELEASE_RMS : MIN_RMS);
+    const threshold = this.hasPitch ? RELEASE_RMS : MIN_RMS;
+    const sustained = this.sustainedFrame(samples, threshold);
+    const result = sustained ? this.estimateFrame(sustained, sampleRate, threshold) : null;
     // Silence, noise or an invalid frame closes the gate immediately.
     this.hasPitch = result !== null;
     return result;
+  }
+
+  /** Reject isolated clicks even when their peak is highly periodic. Compare
+   * energy in four consecutive subwindows; at least three must carry a
+   * sustained signal. For a short loud transient over a voice, analyze the
+   * quietest contiguous half instead of allowing the click to dominate YIN. */
+  private sustainedFrame(samples: Float32Array, threshold: number): Float32Array | null {
+    if (samples.length < 32) return null;
+    const rms: number[] = [];
+    const edges = Array.from({ length: 5 }, (_, i) => Math.floor(i * samples.length / 4));
+    for (let block = 0; block < 4; block++) {
+      let sum = 0, squares = 0;
+      for (let i = edges[block]!; i < edges[block + 1]!; i++) {
+        const value = samples[i]!;
+        if (!Number.isFinite(value)) return null;
+        sum += value;
+        squares += value * value;
+      }
+      const n = edges[block + 1]! - edges[block]!;
+      rms.push(Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)));
+    }
+    const peak = Math.max(...rms);
+    const floor = Math.max(threshold, 0.15 * peak);
+    if (rms.filter(value => value >= floor).length < 3) return null;
+    const sorted = [...rms].sort((a, b) => a - b);
+    const median = (sorted[1]! + sorted[2]!) / 2;
+    if (peak <= 1.5 * median) return samples;
+    const quietest = Math.min(...rms.filter(value => value >= floor));
+    const ceiling = 1.5 * quietest;
+    let best = -1, energy = Infinity;
+    for (let i = 0; i < 3; i++) {
+      if (rms[i]! < floor || rms[i + 1]! < floor || rms[i]! > ceiling || rms[i + 1]! > ceiling) continue;
+      const pair = rms[i]! ** 2 + rms[i + 1]! ** 2;
+      if (pair < energy) { best = i; energy = pair; }
+    }
+    return best < 0 ? null : samples.subarray(edges[best]!, edges[best + 2]!);
   }
 
   private estimateFrame(samples: Float32Array, sampleRate: number, rmsThreshold: number): PitchEstimate | null {

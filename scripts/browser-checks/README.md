@@ -20,6 +20,7 @@ npm i --no-save playwright && npx playwright install chromium webkit firefox
 | `share.mjs` | "Enviar link para os coralistas": the clipboard holds the whole message and the full link, the note appears after the copy, without the Clipboard API the link is shown to copy by hand, and the copied link opens the score. Chromium only. |
 | `play.mjs` | Plays and follows the screen: how far from the green playhead each note is when it starts, bar order (`EXPECT_BARS`), syllables; `SCENARIO=1` changes voices, Só a minha voz, bars, pause and tempo while playing. |
 | `layout.mjs` | Pictures and fill of the score box with one and two voices (Só a minha voz), upright and sideways phones and a computer, flow and page views. |
+| `tuner-layout.mjs` | Positions of the tuner track and sound button remain fixed as signed cents, octave, status and button labels change on mobile/desktop viewports. |
 
 Environment: `BROWSER` (`chromium`, `webkit`, `firefox`), `BASE` (default
 `http://localhost:4173/`), `SCORE` (default the synthetic SATB fixture),

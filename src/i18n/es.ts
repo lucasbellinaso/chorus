@@ -58,7 +58,7 @@ export const es: Messages = {
   'tuner.sharp': 'Agudo',
   'tuner.monitorOn': 'Sonido activado',
   'tuner.monitorOff': 'Sonido desactivado',
-  'tuner.silentHint': 'Solo su voz. Active el sonido con auriculares.',
+  'tuner.silentHint': 'Solo su voz',
   'tuner.octaveAbove': '1 octava arriba',
   'tuner.octaveBelow': '1 octava abajo',
   'tuner.octavesAbove': '{count} octavas arriba',
