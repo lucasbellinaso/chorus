@@ -6,6 +6,7 @@
 import type { Part } from '../model/score';
 import type { PlaybackTimeline } from '../timeline/timeline';
 import { partSounds, type Timbre } from './timbre';
+import { PLAY_SAMPLE_BUDGET_MS, waitAtMost } from './prepare';
 import { DEFAULT_MIX, clamp01, effectiveGains, gainToDb, type PartMix } from './mixer';
 
 export const BASE_BPM = 60;
@@ -64,6 +65,8 @@ export interface VoiceLike {
    * whose stages have time constant `easeSec` (see dynamicsTimeConstant).
    */
   setDynamics?(level: number, time: number, sudden: boolean, easeSec?: number): void;
+  /** Construct and validate the selected instrument before the audio clock starts. */
+  prime?(): void;
   releaseAll(): void;
   setVolumeDb(db: number): void;
   /** Changes the sound (see audio/timbre.ts); optional for simple backends. */
@@ -100,6 +103,8 @@ export interface AudioBackend {
   prepare?(parts: Part[], range: { low: number; high: number }): Promise<void>;
   /** Raw audio clock, in seconds. */
   currentTime(): number;
+  /** Audio-clock instant for the first scheduled attack, including scheduler lookahead. */
+  startTime?(): number;
   /** Estimated delay between scheduling and hearing, in seconds. */
   outputLatency(): number;
   /**
@@ -177,6 +182,9 @@ export function ticksToMs(ticks: number): number {
 
 export class Player {
   private timeline: PlaybackTimeline | undefined;
+  private preparation: { timeline: PlaybackTimeline; work: Promise<void> } | undefined;
+  private playVersion = 0;
+  private cancelStart: (() => void) | undefined;
   private voices = new Map<string, VoiceLike>();
   private mix: Record<string, PartMix> = {};
   private tempo = 1;
@@ -206,20 +214,53 @@ export class Player {
     t.bpm.value = BASE_BPM;
   }
 
-  /** Lets the backend fetch the sounds a score needs (see AudioBackend.prepare). */
-  async prepare(timeline: PlaybackTimeline, parts: Part[]): Promise<void> {
-    if (!this.backend.prepare || timeline.notes.length === 0) return;
+  /** Coalesce background preparation and the Play readiness gate per score. */
+  prepare(timeline: PlaybackTimeline, parts: Part[]): Promise<void> {
+    if (this.preparation?.timeline === timeline) return this.preparation.work;
+    if (!this.backend.prepare || timeline.notes.length === 0) return Promise.resolve();
     let low = 127;
     let high = 0;
     for (const note of timeline.notes) {
       low = Math.min(low, note.midi);
       high = Math.max(high, note.midi);
     }
-    await this.backend.prepare(parts, { low, high });
+    const work = this.backend.prepare(parts, { low, high });
+    const entry = { timeline, work };
+    this.preparation = entry;
+    void work.catch(() => { if (this.preparation === entry) this.preparation = undefined; });
+    return work;
+  }
+
+  private invalidateStart(): void {
+    ++this.playVersion;
+    this.cancelStart?.();
+    this.cancelStart = undefined;
+  }
+
+  /** Wait for the score's samples or the fallback deadline; no score time
+   * elapses here. Cancellation never allows a late download to start music. */
+  private async readyForPlay(timeline: PlaybackTimeline): Promise<boolean> {
+    this.invalidateStart();
+    const version = this.playVersion;
+    const canceled = new Promise<void>(resolve => { this.cancelStart = resolve; });
+    try {
+      const samples = this.prepare(timeline, this.parts).catch(error => {
+        console.warn('recorded sounds unavailable, using synthesized ones', error);
+      });
+      await Promise.race([Promise.all([this.backend.start(),
+        waitAtMost(Promise.race([samples, canceled]), PLAY_SAMPLE_BUDGET_MS)]), canceled]);
+      return version === this.playVersion && this.timeline === timeline;
+    } finally {
+      if (version === this.playVersion) {
+        this.cancelStart?.();
+        this.cancelStart = undefined;
+      }
+    }
   }
 
   /** Replaces the score being played. Stops playback and resets position. */
   load(timeline: PlaybackTimeline, parts: Part[]): void {
+    this.invalidateStart();
     this.stopAudition();
     const t = this.backend.transport;
     t.stop();
@@ -282,20 +323,28 @@ export class Player {
    * position keeps moving at that speed meanwhile instead of standing still.
    */
   async play(movingAt = 0): Promise<void> {
-    if (!this.timeline) return;
+    const timeline = this.timeline;
+    if (!timeline || this.playing) return;
     this.stopAudition();
-    await this.backend.start();
+    if (!await this.readyForPlay(timeline)) return;
     const t = this.backend.transport;
     if (t.state === 'started') return;
-    if (!this.loopRange && this.positionMs >= this.timeline.durationMs) t.ticks = 0;
+    // Sampler construction is outside the transport callback. The first
+    // attack, just like later attacks, only schedules a ready instrument.
+    for (const voice of this.voices.values()) voice.prime?.();
+    if (!this.loopRange && this.positionMs >= timeline.durationMs) t.ticks = 0;
     if (movingAt > 0) this.seek(this.positionMs + this.lagSec * movingAt);
     this.primeDynamics(this.positionMs);
     const now = this.backend.currentTime();
     this.backend.unmute?.(now);
-    this.startFloor = { ms: this.positionMs, until: now + START_HOLD_SEC, at: now, movingAt };
-    this.resumeHeldAt(this.positionMs);
-    // The music starts at once; the metronome clicks only when it is on.
-    t.start();
+    const position = this.positionMs;
+    this.resumeHeldAt(position);
+    const startAt = this.backend.startTime?.() ?? now;
+    this.startFloor = { ms: position, until: startAt + START_HOLD_SEC, at: startAt, movingAt };
+    // Explicitly anchor the visual start to the same audio time as the
+    // transport. Simple/test backends retain their default start behavior.
+    if (this.backend.startTime) t.start(startAt);
+    else t.start();
   }
 
   /**
@@ -329,6 +378,7 @@ export class Player {
   }
 
   private silence(halt: (now: number) => void): void {
+    this.invalidateStart();
     this.stopAudition();
     this.startFloor = null;
     const now = this.backend.currentTime();
@@ -373,7 +423,7 @@ export class Player {
     const floor = this.startFloor;
     if (floor && heard < floor.until) {
       // Moving music (a dragged score let go) keeps moving until its start is heard.
-      if (floor.movingAt > 0 && heard < floor.at) ms = floor.ms - (floor.at - heard) * floor.movingAt;
+      if (heard < floor.at) ms = floor.ms - (floor.at - heard) * floor.movingAt;
       else ms = Math.max(ms, floor.ms);
     }
     // Clock estimates can step back by a few ms; a real jump back (loop,
@@ -460,11 +510,14 @@ export class Player {
     if (!part || !timelineNote || this.playing) { this.stopAudition(); return; }
     try {
       await this.backend.start();
+      if (version !== this.auditionVersion || !this.timeline) return;
+      await waitAtMost(this.prepare(this.timeline, this.parts).catch(() => undefined), PLAY_SAMPLE_BUDGET_MS);
       if (version !== this.auditionVersion) return;
       if (this.playing) { this.stopAudition(); return; }
       const voice = this.auditionVoice = this.backend.createVoice(part, true);
       const sound = partSounds(this.parts, this.leads)[part.id]!;
       voice.setTimbre?.(sound.timbre);
+      voice.prime?.();
       voice.setPan?.(sound.pan);
       const mix = this.mix[part.id] ?? DEFAULT_MIX;
       const effective = this.monitorMuted ? 0 : effectiveGains(this.mix)[part.id] ?? 0;

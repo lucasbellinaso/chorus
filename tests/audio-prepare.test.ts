@@ -11,13 +11,13 @@ describe('responsive audio startup', () => {
     await waitAtMost(Promise.resolve(), PLAY_SAMPLE_BUDGET_MS);
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('returns within 200 ms even with stalled downloads, letting preparation finish later', async () => {
+  it('returns at the bounded preparation deadline even with stalled downloads, letting preparation finish later', async () => {
     vi.useFakeTimers();
     let finish!: () => void;
     const work = new Promise<void>(resolve => { finish = resolve; });
     const returned = vi.fn();
     const ready = waitAtMost(work, PLAY_SAMPLE_BUDGET_MS).then(returned);
-    await vi.advanceTimersByTimeAsync(199);
+    await vi.advanceTimersByTimeAsync(PLAY_SAMPLE_BUDGET_MS - 1);
     expect(returned).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await ready;

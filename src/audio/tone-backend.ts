@@ -122,19 +122,38 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
         }
         return entry.sampler;
       }
+      let selectedSampler: InstanceType<typeof Tone.Sampler> | undefined;
+      function prime(): void {
+        selectedSampler = undefined;
+        try {
+          const candidate = samplerFor(sampleKindFor(part, timbre));
+          if (candidate?.loaded) selectedSampler = candidate;
+        } catch (error) {
+          console.warn('sampler unavailable, using synthesized voice', error);
+        }
+      }
       function applySampleLevel(): void {
         for (const [kind, entry] of samplers) entry.sampler.volume.value = sampleLevelDb(part, timbre, kind);
       }
       return {
+        prime,
         trigger(midi, durationSec, time, accent = 1) {
           const frequency = Tone.Frequency(midi, 'midi').toFrequency();
           const duration = Math.max(0.03, durationSec - 0.02); // a short gap between repeated notes
           const kind = sampleKindFor(part, timbre);
-          const sampler = samplerFor(kind);
+          const sampler = selectedSampler;
           if (sampler) {
             sampler.volume.value = sampleLevelDb(part, timbre, kind);
-            sampler.triggerAttackRelease(frequency, duration, time, noteVelocity(SAMPLE_VELOCITY, accent));
-          } else synth.triggerAttackRelease(frequency, duration, time, noteVelocity(SYNTH_VELOCITY, accent));
+            try {
+              sampler.triggerAttackRelease(frequency, duration, time, noteVelocity(SAMPLE_VELOCITY, accent));
+              return;
+            } catch (error) {
+              // One failed sample must not skip the scheduled note.
+              selectedSampler = undefined;
+              console.warn('sample attack failed, using synthesized voice', error);
+            }
+          }
+          synth.triggerAttackRelease(frequency, duration, time, noteVelocity(SYNTH_VELOCITY, accent));
         },
         setDynamics(next, time, sudden, easeSec = DYNAMICS_TIME_CONSTANT) {
           const gain = dynamics.gain;
@@ -165,13 +184,14 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
           synth.set({ oscillator: sound.oscillator, envelope: sound.envelope, volume: sound.volume } as never);
           filter.frequency.rampTo(sampleCutoff(part, next, sound.cutoff), 0.05);
           applySampleLevel();
+          prime();
         },
         setPan(pan) {
           channel.pan.rampTo(pan, 0.05);
         },
         releaseTailSec() {
           const kind = sampleKindFor(part, timbre);
-          return buffers.get(kind)?.size ? (kind === 'piano' ? 0.8 : 0.35) : sound.envelope.release;
+          return selectedSampler ? (kind === 'piano' ? 0.8 : 0.35) : sound.envelope.release;
         },
         dispose() {
           synth.dispose();
@@ -206,6 +226,9 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     },
     currentTime() {
       return toneContext.rawContext.currentTime;
+    },
+    startTime() {
+      return toneContext.now();
     },
     outputLatency() {
       const raw = toneContext.rawContext as unknown as { outputLatency?: number; baseLatency?: number };

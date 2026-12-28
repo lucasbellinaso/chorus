@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { PLAY_SAMPLE_BUDGET_MS } from '../src/audio/prepare';
 import { effectiveGains, gainToDb } from '../src/audio/mixer';
 import { PPQ, Player, beatLengthAt, dynamicsTimeConstant, msToTicks, ticksToMs, type AudioBackend, type ClickLike, type TransportLike, type VoiceLike } from '../src/audio/player';
 import { parseMusicXml } from '../src/import';
@@ -60,6 +61,8 @@ class FakeVoice implements VoiceLike {
   volumeDb = 0;
   releases = 0;
   disposed = false;
+  primed = 0;
+  prime() { this.primed++; }
   releaseTailSec() { return 0.35; }
   dispose() { this.disposed = true; }
   trigger(midi: number, durationSec: number, time: number) {
@@ -96,7 +99,7 @@ class FakeClick implements ClickLike {
   }
 }
 
-function setup(options: { deferAudio?: boolean } = {}) {
+function setup(options: { deferAudio?: boolean; prepare?: AudioBackend['prepare']; startTime?: () => number } = {}) {
   const clicks: FakeClick[] = [];
   const pendingAudio: Array<() => void> = [];
   const fades: Array<[string, number]> = [];
@@ -107,6 +110,8 @@ function setup(options: { deferAudio?: boolean } = {}) {
   let clock = 0;
   const backend: AudioBackend = {
     transport,
+    prepare: options.prepare,
+    startTime: options.startTime,
     start: async () => {
       started++;
     },
@@ -131,7 +136,7 @@ function setup(options: { deferAudio?: boolean } = {}) {
   const timeline = buildTimeline(score);
   const player = new Player(backend);
   player.load(timeline, score.parts);
-  return { transport, voices, references, player, timeline, clicks, pendingAudio, fades, started: () => started, setClock: (t: number) => (clock = t) };
+  return { transport, voices, references, player, timeline, score, clicks, pendingAudio, fades, started: () => started, setClock: (t: number) => (clock = t) };
 }
 
 describe('mixer rules', () => {
@@ -248,6 +253,66 @@ describe('player scheduling', () => {
     player.setMix('PS', { gain: 0.25 });
     expect(voices.get('PS')!.volumeDb).toBeCloseTo(gainToDb(0.25), 6);
     expect(player.getMix('PT')).toEqual({ gain: 0.8, mute: true, solo: true });
+  });
+
+  it('keeps transport and position stopped until background timbres are ready and voices primed', async () => {
+    let ready!: () => void;
+    const samples = new Promise<void>(resolve => { ready = resolve; });
+    const prepare = vi.fn(() => samples);
+    const f = setup({ prepare });
+    const background = f.player.prepare(f.timeline, f.score.parts);
+    const play = f.player.play();
+    await Promise.resolve();
+    f.setClock(3);
+    expect(f.transport.state).toBe('stopped');
+    expect(f.player.positionMs).toBe(0);
+    expect(f.voices.get('PS')!.primed).toBe(0);
+    expect(prepare).toHaveBeenCalledOnce();
+    ready();
+    await background;
+    await play;
+    expect(f.voices.get('PS')!.primed).toBe(1);
+    expect(f.transport.state).toBe('started');
+    f.transport.fire(0, 1);
+    expect(f.voices.get('PS')!.triggers).toHaveLength(1);
+  });
+
+  it('never starts a canceled Play after late preparation finishes', async () => {
+    let ready!: () => void;
+    const f = setup({ prepare: () => new Promise<void>(resolve => { ready = resolve; }) });
+    const play = f.player.play();
+    f.player.stop();
+    await play;
+    ready();
+    await Promise.resolve();
+    expect(f.transport.state).toBe('stopped');
+    expect(f.voices.get('PS')!.primed).toBe(0);
+  });
+
+  it('starts a prepared fallback only at the deadline if a sample download hangs', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = setup({ prepare: () => new Promise<void>(() => {}) });
+      const play = f.player.play();
+      await vi.advanceTimersByTimeAsync(PLAY_SAMPLE_BUDGET_MS - 1);
+      expect(f.transport.state).toBe('stopped');
+      await vi.advanceTimersByTimeAsync(1);
+      await play;
+      expect(f.transport.state).toBe('started');
+      expect(f.voices.get('PS')!.primed).toBe(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('holds the visible score until the scheduled first attack is heard', async () => {
+    const f = setup({ startTime: () => 10.1 });
+    f.setClock(10);
+    await f.player.play();
+    expect(f.transport.startedAt).toBe(10.1);
+    f.transport.ticksAt = () => PPQ; // an early clock estimate must not move the score
+    f.setClock(10.12);
+    expect(f.player.positionMs).toBe(0);
+    f.setClock(10.2);
+    expect(f.player.positionMs).toBeCloseTo(1000, 0);
   });
 
   it('unlocks audio on play, pauses, seeks and stops', async () => {
