@@ -37,6 +37,35 @@ describe('local YIN pitch detector', () => {
     expect(detector.estimate(noise, rate)).toBeNull();
   });
 
+  it('rejects quiet periodic background and opens only above the RMS floor', () => {
+    const rate = 48000;
+    const pitch = new PitchDetector();
+    // A weak, perfectly periodic tone must not pass merely because YIN is confident.
+    expect(pitch.estimate(signal(220, rate, false, 0.008), rate)).toBeNull();
+    expect(pitch.estimate(signal(440, rate, false, 0.020), rate)).toBeNull(); // RMS ~0.014
+    const audible = pitch.estimate(signal(220, rate, false, 0.024), rate);
+    expect(audible?.hz).toBeCloseTo(220, 0);
+  });
+
+  it('holds through small amplitude dips but closes on silence or noise', () => {
+    const rate = 48000;
+    const pitch = new PitchDetector();
+    const borderline = signal(220, rate, false, 0.018); // RMS ~0.0127
+    expect(pitch.estimate(borderline, rate)).toBeNull();
+    expect(pitch.estimate(signal(220, rate, false, 0.04), rate)).not.toBeNull();
+    expect(pitch.estimate(borderline, rate)).not.toBeNull();
+    expect(pitch.estimate(signal(220, rate, false, 0.010), rate)).toBeNull();
+    expect(pitch.estimate(borderline, rate)).toBeNull();
+    expect(pitch.estimate(signal(220, rate, false, 0.04), rate)).not.toBeNull();
+    let seed = 1234;
+    const noise = new Float32Array(frameSize(rate)).map(() => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return (seed / 2 ** 32 - 0.5) * 0.4;
+    });
+    expect(pitch.estimate(noise, rate)).toBeNull();
+    expect(pitch.estimate(borderline, rate)).toBeNull();
+  });
+
   it('compares to the exact sounding octave, not the nearest pitch class', () => {
     expect(midiHz(69)).toBe(440);
     expect(centsFromTarget(880, 69)).toBe(1200);
