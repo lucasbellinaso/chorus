@@ -5,7 +5,10 @@ export const METER_CENTS = 50;
 export const MIN_HZ = 60;
 export const MAX_HZ = 1200;
 const THRESHOLD = 0.15;
-const MIN_RMS = 0.004;
+// RMS after the microphone band-pass, in normalized full-scale units.
+// Open at about -36.5 dBFS, hold down to -40 dBFS to avoid flicker.
+export const MIN_RMS = 0.015;
+export const RELEASE_RMS = 0.010;
 
 export interface PitchEstimate { hz: number; confidence: number }
 
@@ -29,8 +32,16 @@ export function frameSize(sampleRate: number): number {
 export class PitchDetector {
   private signal = new Float32Array(0);
   private difference = new Float32Array(0);
+  private hasPitch = false;
 
   estimate(samples: Float32Array, sampleRate: number): PitchEstimate | null {
+    const result = this.estimateFrame(samples, sampleRate, this.hasPitch ? RELEASE_RMS : MIN_RMS);
+    // Silence, noise or an invalid frame closes the gate immediately.
+    this.hasPitch = result !== null;
+    return result;
+  }
+
+  private estimateFrame(samples: Float32Array, sampleRate: number, rmsThreshold: number): PitchEstimate | null {
     if (!Number.isFinite(sampleRate) || sampleRate < 2 * MAX_HZ || samples.length < 32) return null;
     // Average before decimation; bound the cost of the lag search on phones.
     const decimation = Math.max(1, Math.floor(sampleRate / 12000));
@@ -55,7 +66,7 @@ export class PitchDetector {
       mean += value;
       meanSquare += value * value;
     }
-    if (Math.sqrt(Math.max(0, meanSquare / n - (mean / n) ** 2)) < MIN_RMS) return null;
+    if (Math.sqrt(Math.max(0, meanSquare / n - (mean / n) ** 2)) < rmsThreshold) return null;
     // Same comparison window at every lag, avoiding a long-lag bias.
     d[0] = 1;
     let cumulative = 0;
