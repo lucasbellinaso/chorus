@@ -326,6 +326,26 @@ describe('metronome', () => {
     expect(click.volumeDb).toBeCloseTo(gainToDb(0.5), 6);
   });
 
+  it('temporarily silences playback and clicks for tuning without changing the mix or transport', async () => {
+    const { player, voices, clicks, transport } = setup();
+    player.setMix('PS', { gain: 0.4 });
+    player.setMetronome({ on: true, gain: 0.6 });
+    await player.play();
+    player.setMonitorMuted(true);
+    expect(player.playing).toBe(true);
+    expect(transport.state).toBe('started');
+    expect([...voices.values()].every((voice) => voice.volumeDb === -Infinity)).toBe(true);
+    expect(clicks[0]!.volumeDb).toBe(-Infinity);
+    player.setMix('PS', { gain: 0.3 });
+    player.setMetronome({ gain: 0.5 });
+    expect(voices.get('PS')!.volumeDb).toBe(-Infinity);
+    expect(clicks[0]!.volumeDb).toBe(-Infinity);
+    player.setMonitorMuted(false);
+    expect(player.getMix('PS').gain).toBe(0.3);
+    expect(voices.get('PS')!.volumeDb).toBeCloseTo(gainToDb(0.3));
+    expect(clicks[0]!.volumeDb).toBeCloseTo(gainToDb(0.5));
+  });
+
   it('starts the music at once on play, with no click when the metronome is off', async () => {
     const { transport, player, clicks, timeline } = setup();
     await player.play();

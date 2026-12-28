@@ -1,7 +1,8 @@
 import { getLocale, t, type MessageKey } from '../i18n';
 import type { Score } from '../model/score';
 import { TunerCapture, type CaptureState, type CaptureDeps } from '../tuner/capture';
-import { centsFromTarget, METER_CENTS, midiHz, tuningStatus } from '../tuner/pitch';
+import { centsFromTarget, METER_CENTS, midiHz } from '../tuner/pitch';
+import { PitchStability } from '../tuner/stability';
 import { targetName, type TunerTarget } from '../tuner/target';
 
 export interface TunerSnapshot {
@@ -19,9 +20,10 @@ export interface TunerPanel {
   refresh(): void;
 }
 
-const UPDATE_MS = 100;
+const UPDATE_MS = 50;
+const AUDIO_SETTLE_MS = 300;
 
-export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDeps): TunerPanel {
+export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDeps, monitorMuted: (muted: boolean) => void = () => undefined): TunerPanel {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) => {
     const node = document.createElement(tag);
     node.className = className;
@@ -48,21 +50,29 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   track.append(band, center, pointer);
   gauge.append(top, track, bottom);
   const reading = el('output', 'tuner-reading');
+  const octave = el('span', 'tuner-octave');
+  octave.hidden = true;
   const status = el('span', 'tuner-status');
   status.setAttribute('aria-live', 'off'); // avoid announcing every pitch sample
   const mic = el('button', 'tuner-mic');
   mic.type = 'button';
+  const monitor = el('button', 'tuner-monitor');
+  monitor.type = 'button';
   const hint = el('span', 'tuner-hint');
-  panel.append(title, targetLabel, target, hz, gauge, reading, status, mic, hint);
+  panel.append(title, targetLabel, target, hz, gauge, reading, octave, status, mic, monitor, hint);
 
   let timer: number | undefined;
   let last: TunerSnapshot | undefined;
   let previousKey = '';
   let settleUntil = 0;
-  let values: number[] = [];
+  let hearApp = false;
+  let muted = false;
+  let audioSettlesAt = 0;
+  const stability = new PitchStability();
   function clearIndicator(): void {
-    values = [];
+    stability.reset();
     pointer.hidden = true;
+    octave.hidden = true;
     reading.textContent = '—';
     panel.removeAttribute('data-tuning');
   }
@@ -71,10 +81,19 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     last = undefined;
     clearIndicator();
   }
-  const capture = new TunerCapture(() => {
+  const capture = new TunerCapture((state) => {
+    setMonitor(state === 'active' && !hearApp);
     resetMeasurement();
     if (!panel.hidden) update();
   }, deps);
+  function setMonitor(next: boolean): void {
+    if (muted !== next) {
+      muted = next;
+      monitorMuted(next);
+      audioSettlesAt = performance.now() + AUDIO_SETTLE_MS;
+      resetMeasurement();
+    }
+  }
   const micLabel: Record<CaptureState, MessageKey> = {
     off: 'tuner.activate', requesting: 'tuner.cancel', active: 'tuner.stop',
     denied: 'tuner.activate', unavailable: 'tuner.activate',
@@ -105,7 +124,10 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     previousKey = key;
     mic.textContent = t(micLabel[capture.state]);
     mic.setAttribute('aria-label', t(micLabel[capture.state]));
-    hint.textContent = t('tuner.headphones');
+    monitor.textContent = t(hearApp ? 'tuner.monitorOn' : 'tuner.monitorOff');
+    monitor.setAttribute('aria-pressed', String(hearApp));
+    monitor.disabled = capture.state !== 'active';
+    hint.textContent = t(hearApp ? 'tuner.headphones' : 'tuner.silentHint');
     if (capture.state !== 'active') {
       clearIndicator();
       status.textContent = t(captureStatus[capture.state]);
@@ -118,7 +140,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     }
     // Analysis frames cover the preceding ~85–100 ms of microphone audio.
     // Don't judge the beginning of a new target or a note crossed by a seek.
-    if (performance.now() < settleUntil || (s.playing && s.ms - note.startMs < guardMs * s.tempoFactor)) {
+    if (performance.now() < Math.max(settleUntil, audioSettlesAt) || (s.playing && s.ms - note.startMs < guardMs * s.tempoFactor)) {
       clearIndicator();
       status.textContent = t('tuner.listening');
       return;
@@ -136,20 +158,27 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       status.textContent = t('tuner.noSignal');
       return;
     }
-    // Median of at most three recent measurements, then reset on silence,
-    // target changes or large frequency jumps (e.g. singing a different octave).
-    if (values.length && Math.abs(cents - values[values.length - 1]!) > 100) values = [];
-    values.push(cents);
-    if (values.length > 3) values.shift();
-    const sorted = [...values].sort((a, b) => a - b);
-    const smoothed = sorted.length === 2 ? (sorted[0]! + sorted[1]!) / 2 : sorted[Math.floor(sorted.length / 2)]!;
-    const result = tuningStatus(smoothed);
-    const rounded = Math.round(smoothed);
+    const result = stability.push(cents, performance.now());
+    if (!result) {
+      pointer.hidden = true;
+      octave.hidden = true;
+      reading.textContent = '—';
+      panel.removeAttribute('data-tuning');
+      status.textContent = t('tuner.listening');
+      return;
+    }
+    const rounded = Math.round(result.cents);
     reading.textContent = `${rounded > 0 ? '+' : ''}${rounded} ¢`;
-    status.textContent = t(`tuner.${result}`);
-    pointer.style.top = `${50 - 50 * Math.max(-1, Math.min(1, smoothed / METER_CENTS))}%`;
+    octave.hidden = result.octaves === 0;
+    octave.textContent = result.octaves === 0 ? '' : t(
+      result.octaves > 0 ? (result.octaves === 1 ? 'tuner.octaveAbove' : 'tuner.octavesAbove')
+        : (result.octaves === -1 ? 'tuner.octaveBelow' : 'tuner.octavesBelow'),
+      { count: Math.abs(result.octaves) },
+    );
+    status.textContent = t(`tuner.${result.status}`);
+    pointer.style.top = `${50 - 50 * Math.max(-1, Math.min(1, result.cents / METER_CENTS))}%`;
     pointer.hidden = false;
-    panel.dataset.tuning = result;
+    panel.dataset.tuning = result.status;
   }
 
   function stopTimer(): void {
@@ -159,9 +188,15 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   function startTimer(): void {
     if (timer === undefined && !panel.hidden && !document.hidden) timer = window.setInterval(update, UPDATE_MS);
   }
+  monitor.addEventListener('click', () => {
+    if (capture.state !== 'active') return;
+    hearApp = !hearApp;
+    setMonitor(!hearApp);
+    update();
+  });
   mic.addEventListener('click', () => {
     if (capture.state === 'active' || capture.state === 'requesting') capture.stop();
-    else if (!panel.hidden && !document.hidden) void capture.start();
+    else if (!panel.hidden && !document.hidden) { hearApp = false; void capture.start(); }
   });
   // Do not resume microphone access automatically when returning to the app.
   document.addEventListener('visibilitychange', () => {

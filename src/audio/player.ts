@@ -177,6 +177,7 @@ export class Player {
   private startFloor: { ms: number; until: number; at: number; movingAt: number } | null = null;
   /** Last position reported while playing, to hide tiny backward wobbles. */
   private lastHeardMs = -1;
+  private monitorMuted = false;
   private metronome: MetronomeSettings = { ...DEFAULT_METRONOME };
   private click: ClickLike | undefined;
   private parts: Part[] = [];
@@ -461,6 +462,15 @@ export class Player {
     this.applyMetronomeVolume();
   }
 
+  /** Temporarily silence reference audio for speaker-mode tuning. The
+   * transport, mixer choices and metronome settings stay intact. */
+  setMonitorMuted(muted: boolean): void {
+    if (this.monitorMuted === muted) return;
+    this.monitorMuted = muted;
+    this.applyMix();
+    this.applyMetronomeVolume();
+  }
+
   getMetronome(): MetronomeSettings {
     return { ...this.metronome };
   }
@@ -479,7 +489,7 @@ export class Player {
   }
 
   private applyMetronomeVolume(): void {
-    this.click?.setVolumeDb(gainToDb(this.metronome.gain));
+    this.click?.setVolumeDb(gainToDb(this.monitorMuted ? 0 : this.metronome.gain));
   }
 
   private applyLoop(): void {
@@ -508,7 +518,7 @@ export class Player {
 
   private applyMix(): void {
     const gains = effectiveGains(this.mix);
-    for (const [id, voice] of this.voices) voice.setVolumeDb(gainToDb(gains[id] ?? 0));
+    for (const [id, voice] of this.voices) voice.setVolumeDb(gainToDb(this.monitorMuted ? 0 : (gains[id] ?? 0)));
   }
 
   private releaseAll(): void {

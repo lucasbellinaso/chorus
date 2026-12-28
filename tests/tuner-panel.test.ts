@@ -36,7 +36,8 @@ describe('optional tuner panel', () => {
       target: { kind: 'note', midi: 69, partId: 'P1', eventId: 'one', startMs: 0, endMs: 3000 },
       ms: 0, playing: false, tempoFactor: 1,
     };
-    const panel = createTunerPanel(() => snapshot, deps);
+    const monitor = vi.fn();
+    const panel = createTunerPanel(() => snapshot, deps, monitor);
     document.body.append(panel.element);
     const status = () => panel.element.querySelector('.tuner-status')?.textContent;
     const reading = () => panel.element.querySelector('.tuner-reading')?.textContent;
@@ -44,6 +45,7 @@ describe('optional tuner panel', () => {
     panel.setVisible(true); // same operation as opening ?tuner=1
     expect(status()).toBe('Microfone desligado');
     expect(deps.microphone).not.toHaveBeenCalled();
+    expect(monitor).not.toHaveBeenCalled();
     panel.element.querySelector('button')!.click();
     await vi.advanceTimersByTimeAsync(350);
     expect(deps.microphone).toHaveBeenCalledOnce();
@@ -51,8 +53,14 @@ describe('optional tuner panel', () => {
     expect(status()).toBe('Afinado');
     hz = 220;
     await vi.advanceTimersByTimeAsync(300);
-    expect(status()).toBe('Grave');
-    expect(reading()).toMatch(/^-120[01] ¢$/); // exact octave, not in tune
+    expect(status()).toBe('Afinado');
+    expect(reading()).toMatch(/^[-+]?0 ¢$/);
+    expect(panel.element.querySelector('.tuner-octave')?.textContent).toBe('1 oitava abaixo');
+    expect(monitor).toHaveBeenLastCalledWith(true);
+    panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.click();
+    expect(monitor).toHaveBeenLastCalledWith(false);
+    panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.click();
+    expect(monitor).toHaveBeenLastCalledWith(true);
     snapshot = { ...snapshot, target: { kind: 'rest' }, ms: 3100 };
     await vi.advanceTimersByTimeAsync(100);
     expect(status()).toBe('Sem nota-alvo');
@@ -61,6 +69,7 @@ describe('optional tuner panel', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     expect(track.stop).toHaveBeenCalledOnce();
     expect(context.close).toHaveBeenCalledOnce();
+    expect(monitor).toHaveBeenLastCalledWith(false);
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));
     expect(status()).toBe('Microfone desligado');

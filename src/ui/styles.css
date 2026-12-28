@@ -524,6 +524,10 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .tuner-scale { line-height: 1; color: var(--muted); }
 .tuner-reading { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tuner-status { min-height: 1.2em; font-weight: 600; }
+.tuner-octave { font-size: 0.72rem; font-weight: 600; color: var(--muted); }
+.tuner-octave[hidden] { display: none; }
+.tuner-monitor { min-height: 44px; width: 100%; padding: 3px; font-size: 0.72rem; }
+.tuner-monitor[aria-pressed="true"] { background: var(--brand); color: #fff; }
 .tuner-mic { min-height: 44px; width: 100%; padding: 3px; font-size: 0.75rem; font-weight: 600; }
 @media (orientation: landscape) and (max-height: 500px) {
   .tuner-panel { padding: 3px; gap: 2px; }

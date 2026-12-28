@@ -1,5 +1,5 @@
 // Local monophonic pitch estimation using the YIN cumulative mean normalized
-// difference. No target-frequency bias: an octave error must stay an error.
+// difference. The detector has no target-frequency bias; register is classified separately.
 export const IN_TUNE_CENTS = 10;
 export const METER_CENTS = 50;
 export const MIN_HZ = 60;
@@ -21,9 +21,9 @@ export function tuningStatus(cents: number): 'inTune' | 'flat' | 'sharp' {
   return Math.abs(cents) <= IN_TUNE_CENTS ? 'inTune' : cents < 0 ? 'flat' : 'sharp';
 }
 
-/** ~85–100 ms of samples at common device rates, enough for low voices. */
+/** ~170–185 ms at common device rates for robust sustained vocal pitch. */
 export function frameSize(sampleRate: number): number {
-  return Math.max(1024, Math.min(32768, 2 ** Math.ceil(Math.log2(sampleRate * 0.075))));
+  return Math.max(1024, Math.min(32768, 2 ** Math.ceil(Math.log2(sampleRate * 0.15))));
 }
 
 export class PitchDetector {
@@ -77,7 +77,54 @@ export class PitchDetector {
     if (b > THRESHOLD || (lag === lowLag && a < b) || (lag === highLag && c < b)) return null;
     const denom = a - 2 * b + c;
     const shift = Math.abs(denom) > 1e-12 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / denom)) : 0;
-    const hz = rate / (lag + shift);
+    // Refine the decimated estimate near its period using normalized
+    // squared difference at up to the original 48 kHz resolution. Energy
+    // normalization reduces sensitivity to amplitude changes between periods.
+    const coarseHz = rate / (lag + shift);
+    const stride = Math.max(1, Math.floor(sampleRate / 48000));
+    const fineRate = sampleRate / stride;
+    const radius = Math.max(2, Math.ceil(decimation / stride));
+    const maxPeriod = Math.ceil(fineRate / MIN_HZ);
+    const length = Math.floor(samples.length / stride) - maxPeriod - radius - 2;
+    if (length < maxPeriod) return null;
+    const distance = (period: number) => {
+      let diff = 0, energy = 0;
+      for (let i = 0; i < length; i++) {
+        const x = samples[i * stride]!, y = samples[(i + period) * stride]!;
+        const delta = x - y;
+        diff += delta * delta;
+        energy += x * x + y * y;
+      }
+      return energy > 0 ? diff / energy : 1;
+    };
+    const refine = (period: number) => {
+      const center = Math.round(period);
+      let best = center, bestCost = distance(center);
+      for (let k = Math.max(2, center - radius); k <= Math.min(maxPeriod, center + radius); k++) {
+        const cost = distance(k);
+        if (cost < bestCost) { best = k; bestCost = cost; }
+      }
+      const before = distance(best - 1), after = distance(best + 1);
+      const curvature = before - 2 * bestCost + after;
+      const fractional = curvature > 1e-12 ? Math.max(-0.5, Math.min(0.5, 0.5 * (before - after) / curvature)) : 0;
+      const cost = Math.max(0, bestCost + 0.5 * (after - before) * fractional + 0.5 * curvature * fractional ** 2);
+      return { period: best + fractional, cost };
+    };
+    const first = refine(fineRate / coarseHz);
+    let best = first;
+    // Review integer multiples only at fine resolution: comparing integer
+    // coarse lags can prefer a subharmonic solely because it lands near an
+    // integer sample. Require a substantial improvement over the shortest
+    // credible period, never a particular target note.
+    if (first.cost > 0.015) {
+      for (const multiple of [2, 3, 4]) {
+        if (first.period * multiple > maxPeriod) break;
+        const alternative = refine(first.period * multiple);
+        if (alternative.cost < first.cost * 0.55 && first.cost - alternative.cost > 0.015
+            && alternative.cost < best.cost - 0.005) best = alternative;
+      }
+    }
+    const hz = fineRate / best.period;
     if (hz < MIN_HZ || hz > MAX_HZ) return null;
     return { hz, confidence: Math.max(0, Math.min(1, 1 - b)) };
   }
