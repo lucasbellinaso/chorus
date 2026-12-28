@@ -1,3 +1,5 @@
+import { CaptureRouteGate } from '../audio/capture-route';
+import { setCaptureAudioSession } from '../audio/ios-audio';
 import { getLocale, t, type MessageKey } from '../i18n';
 import type { Score } from '../model/score';
 import { TunerCapture, type CaptureState, type CaptureDeps } from '../tuner/capture';
@@ -18,6 +20,10 @@ export interface TunerPanel {
   setVisible(visible: boolean): void;
   /** Start from an explicit tuner setting, note tap or playback gesture. */
   activate(): void;
+  /** Wait for permission/route settling before starting musical audio. */
+  waitForAudioReady(): Promise<void>;
+  captureInUse(): boolean;
+  cancelPendingCapture(): void;
   stopCapture(): void;
   /** Do not analyze the reference tone or its acoustic tail. */
   setReferencePlaying(playing: boolean, outputDelayMs?: number): void;
@@ -87,7 +93,10 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     last = undefined;
     clearIndicator();
   }
+  const route = new CaptureRouteGate();
   const capture = new TunerCapture((state) => {
+    setCaptureAudioSession(state === 'requesting' || state === 'active');
+    route.update(state);
     setMonitor(state === 'active' && !hearApp);
     resetMeasurement();
     if (!panel.hidden) update();
@@ -223,6 +232,9 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       else { update(); startTimer(); }
     },
     activate,
+    waitForAudioReady: () => route.ready(),
+    captureInUse: () => route.inUse,
+    cancelPendingCapture() { if (capture.state === 'requesting') capture.stop(); },
     setReferencePlaying(playing, outputDelayMs = 0) {
       referencePlaying = playing;
       if (!playing) referenceSettlesAt = performance.now() + Math.max(185, capture.windowMs) + 150 + outputDelayMs;

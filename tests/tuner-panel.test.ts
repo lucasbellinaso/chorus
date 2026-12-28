@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTunerPanel, type TunerSnapshot } from '../src/ui/tuner-panel';
 import { setLocale } from '../src/i18n';
+import { CAPTURE_ROUTE_SETTLE_MS } from '../src/audio/capture-route';
 
 describe('optional tuner panel', () => {
   beforeEach(() => {
@@ -53,7 +54,14 @@ describe('optional tuner panel', () => {
     expect(panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.hidden).toBe(true);
     panel.activate(); // explicit Play or enabling the tuner in settings
     panel.activate(); // repeated gesture cannot open a second capture
+    const audioReady = vi.fn();
+    const route = panel.waitForAudioReady().then(audioReady);
     await vi.advanceTimersByTimeAsync(350);
+    expect(audioReady).not.toHaveBeenCalled(); // capture is active, but route still settling
+    await vi.advanceTimersByTimeAsync(CAPTURE_ROUTE_SETTLE_MS - 350);
+    await route;
+    expect(audioReady).toHaveBeenCalledOnce();
+    await panel.waitForAudioReady(); // already active/settled, no further wait
     expect(deps.microphone).toHaveBeenCalledOnce();
     expect(panel.element.querySelector('.tuner-target')?.textContent).toBe('Lá4');
     expect(status()).toBe('Afinado');

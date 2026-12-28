@@ -54,6 +54,23 @@ describe('microphone capture lifetime', () => {
     for (const analyser of f.analysers) expect(analyser.disconnect).toHaveBeenCalledOnce();
     expect(f.context.close).toHaveBeenCalledOnce();
   });
+  it('disconnects shared-context microphone nodes without closing the playback context', async () => {
+    const f = fake();
+    const capture = new TunerCapture(vi.fn(), { ...f.deps, ownsContext: false });
+    await capture.start();
+    capture.stop();
+    expect(f.track.stop).toHaveBeenCalledOnce();
+    expect(f.source.disconnect).toHaveBeenCalledOnce();
+    expect(f.context.close).not.toHaveBeenCalled();
+  });
+  it('does not close the shared playback context if mic permission is denied', async () => {
+    const f = fake();
+    f.deps.microphone.mockRejectedValue(Object.assign(new Error(), { name: 'NotAllowedError' }));
+    const capture = new TunerCapture(vi.fn(), { ...f.deps, ownsContext: false });
+    await capture.start();
+    expect(capture.state).toBe('denied');
+    expect(f.context.close).not.toHaveBeenCalled();
+  });
   it('tracks the target pitch while preserving both octaves and margin', async () => {
     const f = fake();
     const capture = new TunerCapture(vi.fn(), f.deps);

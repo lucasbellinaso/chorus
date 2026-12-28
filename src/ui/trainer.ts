@@ -13,6 +13,7 @@ import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { withNoteNames } from '../notation/note-names';
 import { createTunerPanel } from './tuner-panel';
+import { browserCaptureDeps } from '../tuner/capture';
 import { targetAt, type TunerTarget } from '../tuner/target';
 import { planScoreTap } from './note-tap';
 import { ReferenceTone } from '../audio/reference-tone';
@@ -288,6 +289,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const playhead = el('div', { class: 'playhead', 'aria-hidden': 'true' });
   sheetFrame.append(sheet, playhead);
   const scoreAndTuner = el('div', { class: 'score-and-tuner' });
+  // One physical Web Audio context for playback and mic analysis. The mic
+  // owns only its stream and filters, never the shared speaker context.
+  let audioContext: AudioContext | undefined;
   let tunerMonitorMuted = false;
   let tappedNote: { target: Extract<TunerTarget, { kind: 'note' }>; timeline: PlaybackTimeline } | undefined;
   const tunerPanel = createTunerPanel(() => {
@@ -298,7 +302,15 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       score: state.score, ms, playing: state.player?.playing ?? false,
       tempoFactor: state.player?.tempoFactor ?? state.tempo / 100,
     };
-  }, undefined, (muted) => {
+  }, {
+    ...browserCaptureDeps,
+    ownsContext: false,
+    context: () => {
+      audioContext ??= unlockAudio();
+      if (!audioContext) throw new AudioBlockedError();
+      return audioContext;
+    },
+  }, (muted) => {
     tunerMonitorMuted = muted;
     state.player?.setMonitorMuted(muted);
   });
@@ -313,10 +325,21 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     tappedNote = undefined;
     referenceTone.stop();
   }
+  function cancelPendingOnHide(): void {
+    referenceTone.close();
+    if (state.starting || playQueued) {
+      ++startRequest;
+      state.starting = false;
+      playQueued = false;
+      state.player?.pause();
+      releaseAudible();
+      renderTransport();
+    }
+  }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) referenceTone.close();
+    if (document.hidden) cancelPendingOnHide();
   });
-  window.addEventListener('pagehide', () => referenceTone.close());
+  window.addEventListener('pagehide', cancelPendingOnHide);
   scoreAndTuner.append(sheetFrame, tunerPanel.element);
   notation.append(notationStatus, scoreAndTuner);
 
@@ -1317,32 +1340,35 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     return player;
   }
 
-  let audioContext: AudioContext | undefined;
   /**
    * Unlocks audio inside the tap, before anything is awaited: a new context
    * the first time, a resume after that (iOS suspends or "interrupts" it
    * when the app goes to the background or a call comes in), and sound that
    * the iPhone's silent switch won't mute.
    */
-  function unlockInTap(): void {
-    keepAudible();
+  function unlockInTap(duplex = tunerPanel.captureInUse()): void {
+    keepAudible(duplex);
     audioContext ??= state.player ? undefined : unlockAudio();
     if (audioContext && audioContext.state !== 'running') void audioContext.resume().catch(() => undefined);
   }
 
   async function togglePlay(): Promise<void> {
     if (state.starting) return;
-    if (state.tunerOn && (state.timeline || scoreTask) && !playQueued) tunerPanel.activate();
+    if (!state.player?.playing && (state.timeline || scoreTask) && !playQueued) {
+      unlockInTap(state.tunerOn || tunerPanel.captureInUse());
+      if (state.tunerOn) tunerPanel.activate();
+    }
     if (scoreTask) {
       // Still loading: play as soon as it is ready (a second tap cancels).
       playQueued = !playQueued;
-      if (playQueued) unlockInTap();
-      else releaseAudible();
+      if (!playQueued) {
+        tunerPanel.cancelPendingCapture();
+        releaseAudible();
+      }
       renderTransport();
       return;
     }
     if (!state.timeline) return;
-    if (!state.player?.playing) unlockInTap();
     await startOrPause();
   }
 
@@ -1359,7 +1385,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         releaseAudible();
       } else {
         clearTappedNote();
-        keepAudible();
+        keepAudible(tunerPanel.captureInUse());
         const context = state.player ? undefined : audioContext;
         const timeline = state.timeline;
         state.starting = true;
@@ -1370,7 +1396,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
           renderTransport();
           return;
         }
-        await player.play(movingAt);
+        await player.play(movingAt, () => tunerPanel.waitForAudioReady());
         if (request !== startRequest) return;
         state.starting = false;
         if (!player.playing) { releaseAudible(); renderTransport(); return; }
@@ -1409,6 +1435,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   playButton.addEventListener('click', () => void togglePlay());
   stopButton.addEventListener('click', () => {
     ++startRequest;
+    if (state.starting || playQueued) tunerPanel.cancelPendingCapture();
     state.starting = false;
     playQueued = false;
     clearTappedNote();
@@ -1492,8 +1519,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   tunerBox.addEventListener('change', () => {
     prefs = savePreferences({ tuner: tunerBox.checked });
     state.tunerRequested = tunerBox.checked;
+    const player = state.player;
+    const resume = !!player?.playing;
+    if (resume && player) {
+      const position = player.positionMs;
+      player.pause();
+      player.seek(position);
+    }
     setTuner(tunerBox.checked);
     if (tunerBox.checked) tunerPanel.activate();
+    if (resume) { unlockInTap(); void startOrPause(); }
     saveSettings();
   });
   function setNoteNames(on: boolean): void {
@@ -1854,9 +1889,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!tap.reference) return;
     tappedNote = { target: tap.reference, timeline: state.timeline };
     renderHighlight();
-    unlockInTap();
-    referenceTone.play(tap.reference, () => ensurePlayer(audioContext));
+    unlockInTap(tap.activateTuner || tunerPanel.captureInUse());
     if (tap.activateTuner) tunerPanel.activate();
+    referenceTone.play(tap.reference, async () => {
+      const player = await ensurePlayer(audioContext);
+      await tunerPanel.waitForAudioReady();
+      return player;
+    });
     tunerPanel.refresh();
   });
 
