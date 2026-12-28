@@ -39,6 +39,7 @@ export const en = {
   'exercise.scale': 'Sustained-note scale',
   'exercise.five': 'Warm-up — five notes',
   'exercise.arpeggio': 'Warm-up — arpeggios',
+  'settings.shareSettings': 'Include rehearsal settings when sharing',
   'settings.noteNames': 'Show note names',
   'noteName.C': 'C',
   'noteName.D': 'D',

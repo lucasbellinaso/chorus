@@ -59,6 +59,10 @@ interface State {
   /** What the chosen voices do: highlight them, or show and play only them. */
   mode: VoiceMode;
   noteNames: boolean;
+  /** Link-only override, distinct from the device preference. */
+  noteNamesOverride?: boolean;
+  /** Reserved for the tuner panel; never starts the microphone. */
+  tunerRequested?: boolean;
   hearOthers: boolean; // "Ouvir outras vozes" with "Só a minha voz"
   layout: NotationLayout;
   tempo: number; // percent
@@ -130,7 +134,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     voices: [],
     instrumentsOn: prefs.instrumentsOn ?? true,
     hearOthers: prefs.hearOthers ?? false,
-    noteNames: prefs.noteNames === true,
+    noteNames: initial.noteNames ?? (prefs.noteNames === true),
+    noteNamesOverride: initial.noteNames,
+    tunerRequested: initial.tuner,
     instrumentSettings: {},
     metronome: { ...DEFAULT_METRONOME, ...prefs.metronome },
     mode: 'none',
@@ -143,6 +149,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     starting: false,
     seeking: false,
   };
+  let includeShareSettings = false;
   let makingPdf = false; // a PDF is being made
   let abStart: number | null = null; // A marked, waiting for B (measure index)
   let pending: RehearsalSettings | undefined = initial; // applied once the score loads
@@ -311,7 +318,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const noteNamesBox = el('input', { type: 'checkbox', id: 'note-names' });
   const noteNamesText = el('span');
   noteNamesRow.append(noteNamesBox, noteNamesText);
-  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, tempoNoMark, loopLabel, loopRow, loopStatus, noteNamesRow);
+  const shareSettingsRow = el('label', { class: 'check' });
+  const shareSettingsBox = el('input', { type: 'checkbox', id: 'share-settings' });
+  const shareSettingsText = el('span');
+  shareSettingsRow.append(shareSettingsBox, shareSettingsText);
+  shareSettingsBox.addEventListener('change', () => { includeShareSettings = shareSettingsBox.checked; });
+  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, tempoNoMark, loopLabel, loopRow, loopStatus, noteNamesRow, shareSettingsRow);
 
   const mixer = el('div', { class: 'mixer' });
   const mixerTitle = el('h3');
@@ -633,7 +645,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   function saveSettings(): void {
     if (!options.onAddressChange || !state.score) return;
     const measures = state.score.measures;
-    const settings: RehearsalSettings = { tempo: state.tempo };
+    const settings: RehearsalSettings = { tempo: state.tempo, noteNames: state.noteNamesOverride, tuner: state.tunerRequested };
     if (state.scorePath && !state.isDemo) settings.score = state.scorePath;
     if (state.voices.length) settings.voices = state.voices;
     if (state.loop.on) settings.loop = { from: measures[state.loop.from]?.number ?? '', to: measures[state.loop.to]?.number ?? '' };
@@ -1093,6 +1105,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     hearOthersBox.checked = state.hearOthers;
     noteNamesText.textContent = t('settings.noteNames');
     noteNamesBox.checked = state.noteNames;
+    shareSettingsText.textContent = t('settings.shareSettings');
+    shareSettingsBox.checked = includeShareSettings;
     resetPrefs.textContent = t('prefs.reset');
     renderTranspose();
     renderLayout();
@@ -1377,7 +1391,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     clearPreferences(); // setMetronome stored the default again
     if (!state.instrumentsOn) setInstruments(true);
     if (state.hearOthers) setHearOthers(false);
+    state.noteNamesOverride = undefined;
+    includeShareSettings = false;
+    shareSettingsBox.checked = false;
     if (state.noteNames) setNoteNames(false);
+    saveSettings();
     renderTransport();
     resetPrefsNote.textContent = t('prefs.resetDone');
   });
@@ -1390,7 +1408,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
   noteNamesBox.addEventListener('change', () => {
     prefs = savePreferences({ noteNames: noteNamesBox.checked });
+    state.noteNamesOverride = noteNamesBox.checked;
     setNoteNames(noteNamesBox.checked);
+    saveSettings();
   });
   function setHearOthers(on: boolean): void {
     state.hearOthers = on;
@@ -1810,7 +1830,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** Link for the score, or for some of its parts; the title slug names them. */
   async function linkFor(partIds?: string[], partsLabel = '', slugLabel = partsLabel): Promise<string> {
-    const base = `${location.origin}${location.pathname}`;
+    const measures = state.score?.measures ?? [];
+    // Explicit opt-in: legacy sharing stays short. Voice IDs are not copied
+    // because compact/split links can remap part IDs.
+    const settings: RehearsalSettings = {
+      tempo: state.tempo,
+      noteNames: state.noteNames,
+      tuner: state.tunerRequested,
+      ...(state.loop.on ? { loop: { from: measures[state.loop.from]?.number ?? '', to: measures[state.loop.to]?.number ?? '' } } : {}),
+    };
+    const base = `${location.origin}${location.pathname}${includeShareSettings ? serializeSettings(settings) : ''}`;
     const xml = partIds ? keepParts(state.xml ?? '', partIds) : (state.xml ?? '');
     const title = [state.score?.title ?? '', slugLabel].filter(Boolean).join(' ');
     return buildScoreLink(base, await encodeScore(xml, pieceFor(partIds)), title);
@@ -2126,6 +2155,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       sharePanel.hidden = true;
       state.mix = {};
       state.voices = [];
+      state.noteNamesOverride = pending?.noteNames;
+      state.tunerRequested = pending?.tuner;
+      state.noteNames = pending?.noteNames ?? (prefs.noteNames === true);
       state.mode = 'none';
       state.instrumentsOn = prefs.instrumentsOn ?? true;
       state.instrumentSettings = {};
@@ -2134,6 +2166,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       applyPending(score);
       if (state.player) await prepareSounds(state.player);
       state.player?.load(state.timeline, score.parts);
+      state.player?.setTempo(state.tempo / 100);
       // Every part at its level for the mode (instruments softer than the
       // voices, or muted if the singer turned them off).
       applyVoiceMix();
@@ -2184,6 +2217,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const settings = pending;
     pending = undefined;
     if (!settings) return;
+    if (settings.tempo !== undefined) state.tempo = settings.tempo;
     const singing = score.parts.filter((p) => p.kind !== 'instrument');
     const known = (settings.voices ?? []).filter((id) => singing.some((p) => p.id === id));
     if (known.length > 0 && known.length < singing.length) {
@@ -2583,7 +2617,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   window.addEventListener('hashchange', () => {
-    if (hasScoreInFragment(location.hash)) void loadFragment(location.hash);
+    if (hasScoreInFragment(location.hash)) {
+      pending = parseSettings(location.search);
+      void loadFragment(location.hash);
+    }
   });
 
   // Set when a file comes from outside (Abrir com) while the app starts.
