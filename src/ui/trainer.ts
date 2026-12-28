@@ -9,7 +9,8 @@ import { prefetchSamples, sampleFilesFor } from '../audio/samples';
 import { LoadingTracker, loadingBar, type LoadingTask } from './loading-bar';
 import { retryImport } from './retry-import';
 import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
-import { t, type MessageKey } from '../i18n';
+import { getLocale, t, type MessageKey } from '../i18n';
+import { withNoteNames } from '../notation/note-names';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
 import type { NotationLayout, NotationView } from '../notation/osmd-view';
@@ -57,6 +58,7 @@ interface State {
   metronome: MetronomeSettings;
   /** What the chosen voices do: highlight them, or show and play only them. */
   mode: VoiceMode;
+  noteNames: boolean;
   hearOthers: boolean; // "Ouvir outras vozes" with "Só a minha voz"
   layout: NotationLayout;
   tempo: number; // percent
@@ -128,6 +130,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     voices: [],
     instrumentsOn: prefs.instrumentsOn ?? true,
     hearOthers: prefs.hearOthers ?? false,
+    noteNames: prefs.noteNames === true,
     instrumentSettings: {},
     metronome: { ...DEFAULT_METRONOME, ...prefs.metronome },
     mode: 'none',
@@ -169,6 +172,22 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const recentSongs = el('div', { class: 'menu-recent' });
   const libraryItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header', 'aria-controls': 'library-sheet' });
   menuSongs.append(recentSongs, libraryItem);
+  const exerciseLabel = el('p', { class: 'menu-heading', id: 'exercise-label' });
+  const exerciseGroup = el('div', { role: 'group', 'aria-labelledby': 'exercise-label', class: 'menu-group' });
+  const exercises = [
+    { label: 'exercise.scale', path: 'scores/exercise-long-scale.musicxml' },
+    { label: 'exercise.five', path: 'scores/exercise-five-notes.musicxml' },
+    { label: 'exercise.arpeggio', path: 'scores/exercise-arpeggio.musicxml' },
+  ] as const;
+  const exerciseButtons = exercises.map((exercise) => {
+    const button = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+    button.addEventListener('click', () => {
+      closeMenu();
+      void loadUrl(exercise.path, false);
+    });
+    exerciseGroup.append(button);
+    return button;
+  });
   const menuTitle = el('p', { class: 'menu-heading menu-title in-header' });
   const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
   const openHint = el('span', { class: 'hint menu-hint in-header' });
@@ -194,7 +213,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
   const aboutItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', 'aria-controls': 'about-sheet' });
-  menu.append(menuSongs, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, qrItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras, aboutItem);
+  menu.append(menuSongs, exerciseLabel, exerciseGroup, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, qrItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras, aboutItem);
   // On a computer the header has room: Minhas músicas and the conductor's
   // tools sit in it as buttons, and the ⋮ menu keeps the rest (styles.css
   // shows them only on a wide screen with a mouse).
@@ -288,7 +307,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const loopStatus = el('p', { class: 'hint', 'aria-live': 'polite' });
   // When the file gives no tempo, the app plays it at MusicXML's default.
   const tempoNoMark = el('p', { class: 'hint tempo-no-mark', hidden: '' });
-  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, tempoNoMark, loopLabel, loopRow, loopStatus);
+  const noteNamesRow = el('label', { class: 'check' });
+  const noteNamesBox = el('input', { type: 'checkbox', id: 'note-names' });
+  const noteNamesText = el('span');
+  noteNamesRow.append(noteNamesBox, noteNamesText);
+  practice.append(practiceTitle, tempoRow, tempoInput, tempoEnds, tempoNoMark, loopLabel, loopRow, loopStatus, noteNamesRow);
 
   const mixer = el('div', { class: 'mixer' });
   const mixerTitle = el('h3');
@@ -779,10 +802,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     renderLayout();
     if (!state.view) return;
     notationStatus.textContent = t('notation.loading');
-    await state.view.setLayout(layout);
-    state.view.emphasizePart(emphasized());
-    state.view.showOnlyPart(shownParts());
-    state.view.followParts(state.voices);
+    if (state.xml && state.score) await showNotation(state.xml, state.score);
     notationStatus.textContent = '';
     lastMeasure = -1;
     renderHighlight();
@@ -1022,6 +1042,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     notice.hidden = !state.isDemo && !state.fromLink;
     setIcon(menuButton, 'more', t('menu.button'));
     menuTitle.textContent = t('menu.label');
+    exerciseLabel.textContent = t('exercise.menu');
+    exercises.forEach((exercise, i) => { exerciseButtons[i]!.textContent = t(exercise.label); });
     menu.setAttribute('aria-label', t('menu.button'));
     menuItem(openItem, 'folder', t('open.button'));
     menuItem(shareButton, 'share', t('share.button'));
@@ -1069,6 +1091,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     hearOthersText.textContent = t('settings.hearOthers');
     hearOthersHint.textContent = t('settings.hearOthersHint');
     hearOthersBox.checked = state.hearOthers;
+    noteNamesText.textContent = t('settings.noteNames');
+    noteNamesBox.checked = state.noteNames;
     resetPrefs.textContent = t('prefs.reset');
     renderTranspose();
     renderLayout();
@@ -1329,7 +1353,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     try {
       const { buildScorePdf, pdfFileName } = await import('../notation/pdf-export');
       const partIds = shownParts() ?? undefined;
-      const blob = await buildScorePdf({ xml: withoutScoreNotes(state.xml), score: state.score, partIds });
+      const clean = withoutScoreNotes(state.xml);
+      const blob = await buildScorePdf({ xml: state.noteNames ? withNoteNames(clean, state.score, getLocale()) : clean, score: state.score, partIds });
       const url = URL.createObjectURL(blob);
       const link = el('a', { href: url, download: pdfFileName(state.score, partIds) });
       document.body.append(link);
@@ -1352,8 +1377,20 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     clearPreferences(); // setMetronome stored the default again
     if (!state.instrumentsOn) setInstruments(true);
     if (state.hearOthers) setHearOthers(false);
+    if (state.noteNames) setNoteNames(false);
     renderTransport();
     resetPrefsNote.textContent = t('prefs.resetDone');
+  });
+  function setNoteNames(on: boolean): void {
+    state.noteNames = on;
+    noteNamesBox.checked = on;
+    if (state.xml && state.score && state.view) {
+      void showNotation(state.xml, state.score).then(renderHighlight);
+    }
+  }
+  noteNamesBox.addEventListener('change', () => {
+    prefs = savePreferences({ noteNames: noteNamesBox.checked });
+    setNoteNames(noteNamesBox.checked);
   });
   function setHearOthers(on: boolean): void {
     state.hearOthers = on;
@@ -2166,12 +2203,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     try {
       const [{ NotationView }, { followerFromQuery }] = await Promise.all([retryImport(() => import('../notation/osmd-view')), retryImport(() => import('../notation/flow'))]);
       task?.progress(0.7);
+      if (state.xml !== xml || state.score !== score) return;
       if (!state.view) {
         state.view = new NotationView(sheet);
         state.view.setFollowerSettings(followerFromQuery(options.search));
       }
       fitSheet();
-      await state.view.load(withoutScoreNotes(xml), score, state.layout, state.timeline);
+      await state.view.load(withoutScoreNotes(xml), score, state.layout, state.timeline, state.noteNames ? getLocale() : undefined);
       state.view.emphasizePart(emphasized());
       state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
       state.view.showOnlyPart(shownParts());
@@ -2591,6 +2629,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       void renderMenuSongs();
       if (!librarySheet.hidden) void renderLibrary();
       if (state.view) notationStatus.textContent = '';
+      if (state.noteNames && state.xml && state.score && state.view) void showNotation(state.xml, state.score).then(renderHighlight);
     },
   };
 }

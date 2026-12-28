@@ -1,6 +1,6 @@
 # Proposed architecture
 
-Status: Stage 1 in progress. Approved on 2026-12-25: OpenSheetMusicDisplay for notation (Verovio as fallback) and Tone.js for playback. Stage 0 findings are in [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
+Status: Stages 0–2 complete and validated by the maintainer on 2026-12-28; Stage 3 learning aids approved. Approved on 2026-12-25: OpenSheetMusicDisplay for notation (Verovio as fallback) and Tone.js for playback. Stage 0 findings are in [RESEARCH-STAGE0.md](RESEARCH-STAGE0.md).
 
 ## Deployment
 TypeScript built with Vite into static files on GitHub Pages (`base: './'`), tested with Vitest. These are development tools only; nothing from them is required at run time beyond the bundled code. PWA manifest and service worker for explicitly cached scores and assets. No mandatory backend. Use relative paths compatible with repository-based hosting. Keep offline behavior and cache updates testable.
@@ -37,7 +37,7 @@ Stage 0 proposal, pending approval: OpenSheetMusicDisplay as the first notation 
 Review official MuseScore Studio modules, GPL terms, Qt dependencies, third-party notices, MSCX/MSCZ parsing, engraving and playback boundaries. Compare selective TypeScript ports, WebAssembly and independent standards-based implementations. Record upstream revisions, licenses and feasibility before reuse; a full port is not an MVP requirement.
 
 ## Future work
-Recording each part inside Chorus and sharing `.chorus` packages with the score and recordings (roadmap Stage 3; recording is local and opt-in, aligned by compensating microphone and output latency), editor and group synchronization. Microphone pitch feedback and singing synthesis are out of scope (maintainer decision, 2026-12-25; see [ROADMAP](ROADMAP.md#out-of-scope)). WebRTC may require signaling and relay infrastructure; do not promise serverless cross-device synchronization without validation.
+Stage 3A: optional note names are added as a separate lyric row to a display-only MusicXML copy before OSMD layout. The original score, canonical events, playback timeline and share payload are unchanged. Reuse the lyric highlighting map; use the current locale and transposed written pitch. Stage 3B: optional local pitch estimation via Web Audio microphone input, separate from playback audio; compare with the selected part's unambiguous sounding pitch from the heard timeline. Release microphone resources when disabled; no recording or upload. Recorded-voice packages are deferred, as sharing by link already meets the maintainer's needs. Editor and group synchronization remain future work. WebRTC may require signaling and relay infrastructure; do not promise serverless cross-device synchronization without validation.
 
 ## Validation
 Use the Chorus edition of William Byrd's Ave Verum Corpus, transcribed from the 1605 *Gradualia* print (see LICENSING), plus the synthetic SATB fixture in `research/stage0/fixtures`. Verify SATB parts, timing, lyrics, seeking, loops, independent gain and responsive rendering on Android, iOS and desktop. Add synthetic fixtures for rests, ties, repeats, tempo changes and polyphony. Establish latency and performance targets from measurements.

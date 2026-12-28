@@ -13,6 +13,8 @@ export interface Preferences {
   instrumentsOn?: boolean;
   /** "Ouvir outras vozes" with "Só a minha voz". */
   hearOthers?: boolean;
+  /** Display written pitch names below vocal notes. */
+  noteNames?: boolean;
   metronome?: Partial<MetronomeSettings>;
 }
 

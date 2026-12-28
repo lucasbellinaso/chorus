@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { collectGlyphs } from '../src/notation/osmd-view';
+import { withNoteNames } from '../src/notation/note-names';
 import { buildRenderMap, type GlyphInfo } from '../src/notation/render-map';
 import { scoreXml } from './helpers';
 
@@ -48,6 +49,17 @@ describe('render map with OpenSheetMusicDisplay', () => {
         owners.set(el, id);
       }
     }
+  });
+
+  it('maps added note names as highlighted lyric glyphs without changing event IDs', async () => {
+    const xml = readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8');
+    const score = parseMusicXml(xml);
+    const decorated = withNoteNames(xml, score, 'pt');
+    const map = buildRenderMap(score, await renderWithOsmd(decorated));
+    expect(map.unmatched).toBe(0);
+    expect([...map.elements.keys()].sort()).toEqual(score.events.map((e) => e.id).sort());
+    const names = [...map.lyrics.values()].flat().map((el) => el.textContent);
+    expect(names.some((name) => name?.includes('Dó'))).toBe(true);
   });
 
   it('links every note of a choir with violin and a two-staff piano', async () => {
