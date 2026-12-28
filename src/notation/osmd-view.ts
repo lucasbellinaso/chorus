@@ -9,6 +9,7 @@ import type { PlaybackTimeline } from '../timeline/timeline';
 import { FlowFollower, buildFlowTrack, type FollowerSettings, flowSpeed, flowX, type FlowTrack, type MeasureSpan, flowTimeAt } from './flow';
 import { buildRenderMap, type GlyphInfo, type RenderMap } from './render-map';
 import { revealOffsets, unionBox, visibleArea } from './reveal';
+import { NoteHitIndex, noteHead, tapRadius } from './note-hit';
 
 /** Page: systems stacked down the page. Flow: one line sliding under a fixed playhead. */
 export type NotationLayout = 'page' | 'flow';
@@ -105,6 +106,7 @@ export class NotationView {
   private score: Score | undefined;
   private map: RenderMap<Element> = { elements: new Map(), lyrics: new Map(), unmatched: 0 };
   private owners = new Map<Element, string>();
+  private hits: NoteHitIndex | undefined;
   private active = new Set<string>();
   private emphasizedParts: Set<string> | null = null;
   private focusParts: Set<string> | null = null;
@@ -224,6 +226,8 @@ export class NotationView {
     this.highlight(previous);
     this.applyEmphasis();
     this.applyLoopMarks();
+    this.hits = new NoteHitIndex(this.map.elements, new Map(this.score.events
+      .filter(event => event.kind !== 'rest').map(event => [event.id, event.partId])));
     this.buildTrack();
     this.revealFocus();
   }
@@ -285,7 +289,7 @@ export class NotationView {
     for (const [id, els] of this.map.elements) {
       let x = Number.POSITIVE_INFINITY;
       for (const el of els) {
-        const head = el.querySelector('.vf-notehead') ?? el;
+        const head = noteHead(el);
         const box = head.getBoundingClientRect();
         if (box.width === 0 && box.height === 0) continue;
         x = Math.min(x, box.left + box.width / 2 - origin);
@@ -374,6 +378,23 @@ export class NotationView {
       el = el.parentElement;
     }
     return undefined;
+  }
+
+  /** A real glyph hit wins. A pointer near a notehead can also select it,
+   * with larger tolerance for fingers than mouse clicks. Keyboard-generated
+   * clicks keep exact-target behavior (no arbitrary coordinate fallback). */
+  eventAtTap(event: MouseEvent, originalPointerType = ''): string | undefined {
+    const exact = this.eventAt(event.target);
+    if (exact || event.detail === 0) return exact;
+    const pointerType = originalPointerType || (event as PointerEvent).pointerType || '';
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const box = this.container.getBoundingClientRect();
+    // Clip against both the scrolling sheet and the browser viewport.
+    const left = Math.max(0, box.left), right = Math.min(window.innerWidth, box.right);
+    const top = Math.max(0, box.top), bottom = Math.min(window.innerHeight, box.bottom);
+    return this.hits?.nearest(event.clientX, event.clientY,
+      { left, right, top, bottom, width: right - left, height: bottom - top },
+      tapRadius(pointerType, coarse), this.emphasizedParts);
   }
 
   /** Marks exactly these events as sounding. */

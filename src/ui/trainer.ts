@@ -1685,6 +1685,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // back, it slides back silently and plays on from where it stops). The scrolling follower starts from that point, with no jump.
   let drag: { id: number; x: number; y: number; moved: boolean; samples: Array<{ t: number; x: number }>; times: Array<{ t: number; x: number }> } | null = null;
   let justDragged = false;
+  let tapPointerType = '';
   let fling: number | null = null; // animation frame of a sliding score
   let resumeAfterDrag = false; // the music is held by the finger and plays on after it
   let scrubAt = 0; // real time of the last scrub step (ms)
@@ -1760,6 +1761,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   sheet.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary) tapPointerType = event.pointerType;
     // A touch on a sliding score stops it there (and holds the music, if it
     // was easing back), and is not a tap on a note.
     if (stopFling()) {
@@ -1821,11 +1823,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     drag = null;
   };
   sheet.addEventListener('pointerup', endDrag);
-  sheet.addEventListener('pointercancel', endDrag);
+  sheet.addEventListener('pointercancel', (event) => {
+    if (event.isPrimary) tapPointerType = '';
+    endDrag(event);
+  });
 
   sheet.addEventListener('click', (event) => {
+    const pointerType = tapPointerType;
+    tapPointerType = '';
     if (justDragged) return;
-    const id = state.view?.eventAt(event.target);
+    const id = state.view?.eventAtTap(event, pointerType);
     if (!id || !state.timeline) return;
     const tap = planScoreTap(state.timeline, id, {
       playing: state.player?.playing ?? false,
