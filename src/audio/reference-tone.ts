@@ -1,76 +1,52 @@
-// Isolated, equal-tempered reference tone. No score transport, mixer or
-// metronome is started; the oscillator is scheduled on the audio clock.
-import { midiHz } from '../tuner/pitch';
-import { unlockAudio } from './player';
+// Coordinates asynchronous loading of the shared playback engine. A
+// reference is produced by Player.audition, not a separate oscillator.
+import type { AuditionNote, Player } from './player';
 
-const DURATION = 0.60;
-const ATTACK = 0.012;
-const RELEASE = 0.060;
-const VOLUME = 0.18;
+type ReferencePlayer = Pick<Player, 'audition' | 'stopAudition'>;
 
 export class ReferenceTone {
-  private context: AudioContext | undefined;
-  private oscillator: OscillatorNode | undefined;
-  private gain: GainNode | undefined;
+  private player: ReferencePlayer | undefined;
   private generation = 0;
   private active = false;
 
   constructor(private readonly changed: (playing: boolean, outputDelayMs: number) => void,
-    private readonly createContext: () => AudioContext | undefined = unlockAudio) {}
+    private readonly failed: (error: unknown) => void = () => undefined) {}
 
-  /** Invoke directly in a user's tap. A new note always cancels the old one. */
-  play(midi: number): void {
+  /** Invoke inside the tap after the shared audio context is unlocked. */
+  play(note: AuditionNote, getPlayer: () => Promise<ReferencePlayer>): void {
     this.stop();
-    if (!Number.isFinite(midi) || midi < 0 || midi > 127) return;
     const generation = this.generation;
     this.active = true;
     this.changed(true, 0);
-    try {
-      const context = this.context ??= this.createContext();
-      if (!context) { this.stop(); return; }
-      void context.resume().then(() => {
+    void (async () => {
+      const player = await getPlayer();
+      if (generation !== this.generation) return;
+      this.player = player;
+      await player.audition(note, latency => {
         if (generation !== this.generation) return;
-        const oscillator = this.oscillator = context.createOscillator();
-        const gain = this.gain = context.createGain();
-        const start = context.currentTime;
-        const end = start + DURATION;
-        oscillator.type = 'sine';
-        oscillator.frequency.value = midiHz(midi);
-        gain.gain.setValueAtTime(0, start);
-        gain.gain.linearRampToValueAtTime(VOLUME, start + ATTACK);
-        gain.gain.setValueAtTime(VOLUME, end - RELEASE);
-        gain.gain.linearRampToValueAtTime(0, end);
-        oscillator.connect(gain);
-        gain.connect(context.destination);
-        oscillator.onended = () => {
-          if (generation === this.generation) this.stop();
-        };
-        oscillator.start(start);
-        oscillator.stop(end);
-      }).catch(() => { if (generation === this.generation) this.stop(); });
-    } catch { this.stop(); }
+        this.player = undefined;
+        this.finish(latency);
+      });
+    })().catch(error => {
+      if (generation !== this.generation) return;
+      this.stop();
+      this.failed(error);
+    });
+  }
+
+  private finish(latency: number): void {
+    if (!this.active) return;
+    this.active = false;
+    this.changed(false, latency);
   }
 
   stop(): void {
     ++this.generation;
-    if (this.oscillator) {
-      this.oscillator.onended = null;
-      try { this.oscillator.stop(); } catch { /* already ended or not started */ }
-      this.oscillator.disconnect();
-    }
-    this.gain?.disconnect();
-    this.oscillator = this.gain = undefined;
-    if (this.active) {
-      this.active = false;
-      const delay = this.context?.outputLatency || this.context?.baseLatency || 0;
-      this.changed(false, Math.max(0, delay * 1000));
-    }
+    const player = this.player;
+    this.player = undefined;
+    const latency = player?.stopAudition() ?? 0;
+    this.finish(latency);
   }
 
-  close(): void {
-    this.stop();
-    const context = this.context;
-    this.context = undefined;
-    if (context && context.state !== 'closed') void context.close().catch(() => undefined);
-  }
+  close(): void { this.stop(); }
 }

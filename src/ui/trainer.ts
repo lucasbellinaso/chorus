@@ -304,6 +304,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const referenceTone = new ReferenceTone((playing, latency) => {
     tunerPanel.setReferencePlaying(playing, latency);
     if (!playing && !state.player?.playing && !state.starting) releaseAudible();
+  }, error => {
+    console.error(error);
+    say(status, () => error instanceof AudioBlockedError ? t('error.audioBlocked') : t('error.audio'));
   });
   function clearTappedNote(): void {
     tappedNote = undefined;
@@ -1285,12 +1288,26 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     }
   }
 
+  let pendingPlayer: Promise<Player> | undefined;
   async function ensurePlayer(context?: AudioContext): Promise<Player> {
     if (state.player) return state.player;
+    if (pendingPlayer) return pendingPlayer;
+    pendingPlayer = initializePlayer(context);
+    try { return await pendingPlayer; }
+    finally { pendingPlayer = undefined; }
+  }
+
+  async function initializePlayer(context?: AudioContext): Promise<Player> {
     const player = new Player(await loading.track(() => createBackend(context)));
     // Recorded sounds for this piece; if they cannot be fetched the voices
     // keep a synthesized sound, so playback never waits on them for long.
-    await prepareSounds(player);
+    // If a score was changed while the first tap was loading sample data,
+    // prepare the new score before attaching the shared engine.
+    let preparedTimeline: PlaybackTimeline | undefined;
+    do {
+      preparedTimeline = state.timeline;
+      await prepareSounds(player);
+    } while (preparedTimeline !== state.timeline);
     player.load(state.timeline!, state.score!.parts);
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
     player.setLeadVoices(leadVoices(voiceChoice()));
@@ -1824,8 +1841,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!tap.reference) return;
     tappedNote = { target: tap.reference, timeline: state.timeline };
     renderHighlight();
-    keepAudible();
-    referenceTone.play(tap.reference.midi);
+    unlockInTap();
+    referenceTone.play(tap.reference, () => ensurePlayer(audioContext));
     if (tap.activateTuner) tunerPanel.activate();
     tunerPanel.refresh();
   });

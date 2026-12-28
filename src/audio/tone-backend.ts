@@ -64,8 +64,10 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     async prepare(parts, range) {
       await Promise.all(kindsFor(parts).map((kind) => loadSamples(kind, notesToLoad(kind, range.low, range.high))));
     },
-    createVoice(part: Part): VoiceLike {
-      const channel = new Tone.Channel({ volume: 0, pan: 0 }).connect(master);
+    createVoice(part: Part, reference = false): VoiceLike {
+      const channel = new Tone.Channel({ volume: 0, pan: 0 });
+      if (reference) channel.toDestination();
+      else channel.connect(master);
       let timbre: Timbre = 'normal';
       let sound = voiceSound(part, timbre);
       const filter = new Tone.Filter({ frequency: sound.cutoff, type: 'lowpass', rolloff: -12 });
@@ -149,6 +151,17 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
         },
         setPan(pan) {
           channel.pan.rampTo(pan, 0.05);
+        },
+        releaseTailSec() {
+          const kind = sampleKindFor(part, timbre);
+          return buffers.get(kind)?.size ? (kind === 'piano' ? 0.8 : 0.35) : sound.envelope.release;
+        },
+        dispose() {
+          synth.dispose();
+          for (const entry of samplers.values()) entry.sampler.dispose();
+          filter.dispose();
+          dynamics.dispose();
+          channel.dispose();
         },
       };
     },

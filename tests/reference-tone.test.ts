@@ -1,53 +1,41 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ReferenceTone } from '../src/audio/reference-tone';
+import type { AuditionNote } from '../src/audio/player';
 
-function mockAudio() {
-  const nodes: Array<{ frequency: { value: number }; type: string; onended: (() => void) | null; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }> = [];
-  const context = {
-    state: 'running', currentTime: 2, outputLatency: 0.04, destination: {},
-    resume: vi.fn(async () => undefined), close: vi.fn(async () => undefined),
-    createOscillator: vi.fn(() => {
-      const node = { frequency: { value: 0 }, type: '', onended: null, connect: vi.fn(),
-        disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() };
-      nodes.push(node);
-      return node;
-    }),
-    createGain: vi.fn(() => ({ gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() })),
+const note: AuditionNote = { partId: 'S', eventId: 'n1', midi: 69, startMs: 0 };
+function fakePlayer() {
+  let finished: ((latency: number) => void) | undefined;
+  const player = {
+    audition: vi.fn(async (_note: AuditionNote, callback: (latency: number) => void) => { finished = callback; }),
+    stopAudition: vi.fn(() => { finished?.(40); return 40; }),
   };
-  return { context, nodes, create: vi.fn(() => context as unknown as AudioContext) };
+  return { player, finish: () => finished?.(40) };
 }
-describe('paused note reference tone', () => {
-  it('schedules a single 600 ms reference at sounding pitch and reports the end', async () => {
-    const f = mockAudio(), changed = vi.fn();
-    const reference = new ReferenceTone(changed, f.create);
-    reference.play(69);
+describe('paused note reference controller', () => {
+  it('delegates to the shared player and waits for its audio tail', async () => {
+    const f = fakePlayer(), changed = vi.fn();
+    const reference = new ReferenceTone(changed);
+    reference.play(note, async () => f.player);
     expect(changed).toHaveBeenLastCalledWith(true, 0);
     await Promise.resolve();
-    expect(f.nodes).toHaveLength(1);
-    const node = f.nodes[0]!;
-    expect(node.frequency.value).toBe(440);
-    expect(node.start).toHaveBeenCalledWith(2);
-    expect(node.stop).toHaveBeenCalledWith(2.6);
-    node.onended?.();
+    expect(f.player.audition).toHaveBeenCalledWith(note, expect.any(Function));
+    f.finish();
     expect(changed).toHaveBeenLastCalledWith(false, 40);
-    expect(node.disconnect).toHaveBeenCalledOnce();
-    reference.close();
-    expect(f.context.close).toHaveBeenCalledOnce();
   });
-  it('rapid taps cancel pending and sounding notes instead of overlapping them', async () => {
-    const f = mockAudio(), changed = vi.fn();
-    const reference = new ReferenceTone(changed, f.create);
-    reference.play(69);
-    reference.play(57);
+  it('rapid taps cancel pending and sounding references without overlapping', async () => {
+    const f = fakePlayer(), changed = vi.fn();
+    const reference = new ReferenceTone(changed);
+    reference.play(note, async () => f.player);
+    reference.play({ ...note, midi: 57 }, async () => f.player);
     await Promise.resolve();
-    expect(f.nodes).toHaveLength(1);
-    expect(f.nodes[0]!.frequency.value).toBe(220);
-    reference.play(72);
+    expect(f.player.audition).toHaveBeenCalledTimes(1);
+    expect(f.player.audition).toHaveBeenLastCalledWith({ ...note, midi: 57 }, expect.any(Function));
+    reference.play({ ...note, midi: 72 }, async () => f.player);
     await Promise.resolve();
-    expect(f.nodes[0]!.disconnect).toHaveBeenCalledOnce();
-    expect(f.nodes[1]!.frequency.value).toBeCloseTo(523.251, 2);
+    expect(f.player.stopAudition).toHaveBeenCalledOnce();
+    expect(f.player.audition).toHaveBeenCalledTimes(2);
     reference.close();
-    expect(f.nodes[1]!.disconnect).toHaveBeenCalledOnce();
+    expect(f.player.stopAudition).toHaveBeenCalledTimes(2);
     expect(changed).toHaveBeenLastCalledWith(false, 40);
   });
 });

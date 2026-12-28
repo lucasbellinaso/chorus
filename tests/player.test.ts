@@ -59,6 +59,9 @@ class FakeVoice implements VoiceLike {
   triggers: Array<[number, number, number]> = [];
   volumeDb = 0;
   releases = 0;
+  disposed = false;
+  releaseTailSec() { return 0.35; }
+  dispose() { this.disposed = true; }
   trigger(midi: number, durationSec: number, time: number) {
     this.triggers.push([midi, durationSec, time]);
   }
@@ -99,6 +102,7 @@ function setup(options: { deferAudio?: boolean } = {}) {
   const fades: Array<[string, number]> = [];
   const transport = new FakeTransport();
   const voices = new Map<string, FakeVoice>();
+  const references: Array<{ partId: string; voice: FakeVoice }> = [];
   let started = 0;
   let clock = 0;
   const backend: AudioBackend = {
@@ -106,9 +110,10 @@ function setup(options: { deferAudio?: boolean } = {}) {
     start: async () => {
       started++;
     },
-    createVoice: (part: Part) => {
+    createVoice: (part: Part, reference = false) => {
       const v = new FakeVoice();
-      voices.set(part.id, v);
+      if (reference) references.push({ partId: part.id, voice: v });
+      else voices.set(part.id, v);
       return v;
     },
     createClick: () => {
@@ -126,7 +131,7 @@ function setup(options: { deferAudio?: boolean } = {}) {
   const timeline = buildTimeline(score);
   const player = new Player(backend);
   player.load(timeline, score.parts);
-  return { transport, voices, player, timeline, clicks, pendingAudio, fades, started: () => started, setClock: (t: number) => (clock = t) };
+  return { transport, voices, references, player, timeline, clicks, pendingAudio, fades, started: () => started, setClock: (t: number) => (clock = t) };
 }
 
 describe('mixer rules', () => {
@@ -139,6 +144,60 @@ describe('mixer rules', () => {
     expect(gainToDb(0)).toBe(-Infinity);
     expect(gainToDb(1)).toBe(0);
     expect(gainToDb(0.5)).toBeCloseTo(-6.02, 2);
+  });
+});
+
+describe('individual score reference uses playback sounds', () => {
+  it('uses the same part timbre, pan and gain without starting the transport', async () => {
+    const f = setup({ deferAudio: true });
+    const note = f.timeline.notes.find(n => n.partId === 'P1') ?? f.timeline.notes[0]!;
+    f.player.setLeadVoices([note.partId]);
+    f.player.setMix(note.partId, { gain: 0.42 });
+    let finished = 0;
+    await f.player.audition(note, latency => { finished = latency; });
+    expect(f.transport.state).toBe('stopped');
+    expect(f.references).toHaveLength(1);
+    const ref = f.references[0]!;
+    const normal = f.voices.get(note.partId)!;
+    expect(ref.partId).toBe(note.partId);
+    expect(ref.voice.timbre).toEqual(normal.timbre);
+    expect(ref.voice.pan).toEqual(normal.pan);
+    expect(ref.voice.volumeDb).toBeCloseTo(normal.volumeDb);
+    expect(ref.voice.triggers).toEqual([[note.midi, 0.6, 0.09]]);
+    expect(normal.triggers).toHaveLength(0);
+    expect(f.clicks[0]!.clicks).toHaveLength(0);
+    expect(f.fades).toHaveLength(0);
+    expect(finished).toBe(0);
+    f.pendingAudio.shift()!();
+    expect(ref.voice.disposed).toBe(true);
+    expect(finished).toBe(50);
+  });
+  it('recreates a playback voice when another score reuses its part id for an instrument', () => {
+    const f = setup();
+    const note = f.timeline.notes[0]!;
+    const previous = f.voices.get(note.partId)!;
+    const score = parseMusicXml(readFileSync('tests/fixtures/satb-synthetic.musicxml', 'utf8'));
+    const parts = score.parts.map(part => part.id === note.partId
+      ? { ...part, kind: 'instrument' as const, family: 'organ' as const } : part);
+    f.player.load(f.timeline, parts);
+    expect(previous.disposed).toBe(true);
+    expect(f.voices.get(note.partId)).not.toBe(previous);
+  });
+  it('auditions a muted part without changing the mix and cancels before playback', async () => {
+    const f = setup({ deferAudio: true });
+    const note = f.timeline.notes[0]!;
+    f.player.setMix(note.partId, { gain: 0.5, mute: true });
+    f.player.setMonitorMuted(true);
+    await f.player.audition(note, () => undefined);
+    const ref = f.references[0]!.voice;
+    expect(ref.volumeDb).toBeCloseTo(gainToDb(0.5));
+    expect(f.player.getMix(note.partId)).toMatchObject({ gain: 0.5, mute: true });
+    expect(f.voices.get(note.partId)!.volumeDb).toBe(-Infinity);
+    await f.player.play();
+    expect(ref.disposed).toBe(true);
+    expect(f.transport.state).toBe('started');
+    f.pendingAudio.shift()!(); // stale completion cannot affect playback
+    expect(f.transport.state).toBe('started');
   });
 });
 
