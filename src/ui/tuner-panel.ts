@@ -67,7 +67,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   let last: TunerSnapshot | undefined;
   let previousKey = '';
   let settleUntil = 0;
-  let hearApp = false;
+  let hearApp = true;
   let muted = false;
   let audioSettlesAt = 0;
   const stability = new PitchStability();
@@ -104,6 +104,8 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     if (panel.hidden) return;
     const s = snapshot();
     const note = s.target.kind === 'note' ? s.target : undefined;
+    capture.setTargetHz(note ? midiHz(note.midi) : undefined);
+    panel.dataset.capture = capture.state;
     title.textContent = t('tuner.title');
     panel.setAttribute('aria-label', t('tuner.title'));
     targetLabel.textContent = t('tuner.target');
@@ -193,7 +195,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   });
   function activate(): void {
     if (panel.hidden || document.hidden || capture.state === 'active' || capture.state === 'requesting') return;
-    hearApp = false;
+    hearApp = true;
     void capture.start();
   }
   // Do not resume microphone access automatically when returning to the app.

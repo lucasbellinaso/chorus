@@ -58,7 +58,7 @@ export const en = {
   'tuner.sharp': 'Sharp',
   'tuner.monitorOn': 'Sound on',
   'tuner.monitorOff': 'Sound off',
-  'tuner.silentHint': 'Your voice only. Enable sound with headphones.',
+  'tuner.silentHint': 'Your voice only',
   'tuner.octaveAbove': '1 octave higher',
   'tuner.octaveBelow': '1 octave lower',
   'tuner.octavesAbove': '{count} octaves higher',

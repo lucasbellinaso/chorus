@@ -522,11 +522,16 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .tuner-panel[data-tuning='inTune'] .tuner-pointer { background: var(--go); box-shadow: 0 0 0 1px var(--go); }
 .tuner-panel[data-tuning='inTune'] .tuner-status { color: var(--go); }
 .tuner-scale { line-height: 1; color: var(--muted); }
-.tuner-reading { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tuner-status { min-height: 1.2em; font-weight: 600; }
-.tuner-octave { font-size: 0.72rem; font-weight: 600; color: var(--muted); }
-.tuner-octave[hidden] { display: none; }
-.tuner-monitor { min-height: 44px; width: 100%; padding: 3px; font-size: 0.72rem; }
+/* Reserve the same rows regardless of signed error, octave or status.
+   Only the gauge pointer moves; even an absent octave keeps its slot. */
+.tuner-panel > :not(.tuner-gauge) { flex-shrink: 0; width: 100%; min-width: 0; }
+.tuner-reading { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.3; block-size: 1.3em; }
+.tuner-status { font-weight: 600; line-height: 1.2; min-height: 2.4em; }
+.tuner-panel[data-capture="active"] .tuner-status { block-size: 2.4em; }
+.tuner-octave { font-size: 0.72rem; font-weight: 600; color: var(--muted); line-height: 1.2; block-size: 2.4em; }
+.tuner-octave[hidden] { display: block; visibility: hidden; }
+.tuner-hint { line-height: 1.2; block-size: 2.4em; }
+.tuner-monitor { height: 44px; width: 100%; padding: 3px; font-size: 0.72rem; line-height: 1.2; }
 .tuner-monitor[aria-pressed="true"] { background: var(--brand); color: #fff; }
 .tuner-monitor[hidden], .tuner-hint[hidden] { display: none; }
 @media (orientation: landscape) and (max-height: 500px) {
