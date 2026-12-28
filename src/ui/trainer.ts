@@ -1299,6 +1299,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   async function togglePlay(): Promise<void> {
     if (state.starting) return;
+    if (state.tunerOn && (state.timeline || scoreTask) && !playQueued) tunerPanel.activate();
     if (scoreTask) {
       // Still loading: play as soon as it is ready (a second tap cancels).
       playQueued = !playQueued;
@@ -1442,6 +1443,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     prefs = savePreferences({ tuner: tunerBox.checked });
     state.tunerRequested = tunerBox.checked;
     setTuner(tunerBox.checked);
+    if (tunerBox.checked) tunerPanel.activate();
     saveSettings();
   });
   function setNoteNames(on: boolean): void {
@@ -2202,9 +2204,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.mix = {};
       state.voices = [];
       state.noteNamesOverride = pending?.noteNames;
-      tunerPanel.stopCapture();
       state.tunerRequested = pending?.tuner;
       state.tunerOn = pending?.tuner ?? (prefs.tuner === true);
+      tunerPanel.setVisible(state.tunerOn);
       state.noteNames = pending?.noteNames ?? (prefs.noteNames === true);
       state.mode = 'none';
       state.instrumentsOn = prefs.instrumentsOn ?? true;

@@ -14,7 +14,7 @@ describe('optional tuner panel', () => {
     document.body.replaceChildren();
   });
 
-  it('a requested panel never opens a microphone until clicked, shows tune/rest/octave error and releases resources', async () => {
+  it('a requested panel waits for a playback/setting gesture, then auto-starts without a microphone toggle', async () => {
     const track = { stop: vi.fn(), addEventListener: vi.fn() };
     const stream = { getTracks: () => [track] } as unknown as MediaStream;
     let hz = 440;
@@ -46,14 +46,18 @@ describe('optional tuner panel', () => {
     expect(band.style.bottom).toBe('35%');
     expect(panel.element.hidden).toBe(true);
     panel.setVisible(true); // same operation as opening ?tuner=1
-    expect(status()).toBe('Microfone desligado');
+    expect(status()).toBe('Toque em Reproduzir para iniciar o afinador');
     expect(deps.microphone).not.toHaveBeenCalled();
     expect(monitor).not.toHaveBeenCalled();
-    panel.element.querySelector('button')!.click();
+    expect(panel.element.querySelector('.tuner-mic')).toBeNull();
+    expect(panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.hidden).toBe(true);
+    panel.activate(); // explicit Play or enabling the tuner in settings
+    panel.activate(); // repeated gesture cannot open a second capture
     await vi.advanceTimersByTimeAsync(350);
     expect(deps.microphone).toHaveBeenCalledOnce();
     expect(panel.element.querySelector('.tuner-target')?.textContent).toBe('Lá4');
     expect(status()).toBe('Afinado');
+    expect(panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.hidden).toBe(false);
     hz = 220;
     await vi.advanceTimersByTimeAsync(300);
     expect(status()).toBe('Afinado');
@@ -75,8 +79,14 @@ describe('optional tuner panel', () => {
     expect(monitor).toHaveBeenLastCalledWith(false);
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(status()).toBe('Microfone desligado');
+    expect(status()).toBe('Toque em Reproduzir para iniciar o afinador');
     expect(deps.microphone).toHaveBeenCalledOnce(); // no automatic restart
+    panel.activate(); // a new explicit gesture resumes after returning
+    await vi.advanceTimersByTimeAsync(350);
+    expect(deps.microphone).toHaveBeenCalledTimes(2);
     panel.setVisible(false);
+    expect(track.stop).toHaveBeenCalledTimes(2);
+    panel.activate(); // a hidden tuner cannot capture
+    expect(deps.microphone).toHaveBeenCalledTimes(2);
   });
 });
