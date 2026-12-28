@@ -41,6 +41,9 @@ describe('optional tuner panel', () => {
     document.body.append(panel.element);
     const status = () => panel.element.querySelector('.tuner-status')?.textContent;
     const reading = () => panel.element.querySelector('.tuner-reading')?.textContent;
+    const band = panel.element.querySelector<HTMLElement>('.tuner-band')!;
+    expect(band.style.top).toBe('35%');
+    expect(band.style.bottom).toBe('35%');
     expect(panel.element.hidden).toBe(true);
     panel.setVisible(true); // same operation as opening ?tuner=1
     expect(status()).toBe('Microfone desligado');

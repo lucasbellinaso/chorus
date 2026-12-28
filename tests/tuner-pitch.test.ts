@@ -43,7 +43,9 @@ describe('local YIN pitch detector', () => {
     expect(centsFromTarget(220, 69)).toBe(-1200);
     expect(tuningStatus(centsFromTarget(440 * 2 ** (25 / 1200), 69))).toBe('sharp');
     expect(tuningStatus(centsFromTarget(440 * 2 ** (-25 / 1200), 69))).toBe('flat');
-    expect(tuningStatus(10)).toBe('inTune');
-    expect(tuningStatus(-11)).toBe('flat');
+    expect(tuningStatus(15)).toBe('inTune');
+    expect(tuningStatus(-15)).toBe('inTune');
+    expect(tuningStatus(16)).toBe('sharp');
+    expect(tuningStatus(-16)).toBe('flat');
   });
 });

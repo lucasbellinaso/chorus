@@ -16,7 +16,7 @@ export function octaveReading(rawCents: number): OctaveReading {
 const TIME_CONSTANT_MS = 180;
 const MAX_STEP_CENTS = 150;
 const CONFIRM_RANGE_CENTS = 60;
-const RELEASE_CENTS = 14;
+const RELEASE_CENTS = IN_TUNE_CENTS + 5;
 
 export class PitchStability {
   private history: number[] = [];
