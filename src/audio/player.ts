@@ -6,7 +6,7 @@
 import type { Part } from '../model/score';
 import type { PlaybackTimeline } from '../timeline/timeline';
 import { partSounds, type Timbre } from './timbre';
-import { DEFAULT_MIX, effectiveGains, gainToDb, type PartMix } from './mixer';
+import { DEFAULT_MIX, clamp01, effectiveGains, gainToDb, type PartMix } from './mixer';
 
 export const BASE_BPM = 60;
 export const PPQ = 960;
@@ -18,6 +18,8 @@ const HELD_MIN_MS = 100;
 const SCRUB_MAX_NOTES = 8;
 /** Longest a scrubbed note lasts (s): short, so fast moves stay clear. */
 const SCRUB_NOTE_MAX_SEC = 0.4;
+const REFERENCE_SEC = 0.6;
+const REFERENCE_SETUP_SEC = 0.09;
 
 /**
  * Loudness of scrubbed notes for a speed against the normal one: full up to
@@ -68,6 +70,10 @@ export interface VoiceLike {
   setTimbre?(timbre: Timbre): void;
   /** Stereo position, -1 (left) to 1 (right). */
   setPan?(pan: number): void;
+  /** Release length of the currently selected sound, for isolated previews. */
+  releaseTailSec?(): number;
+  /** Destroy an independent reference voice and stop its sound immediately. */
+  dispose?(): void;
 }
 
 /** Metronome click sound. */
@@ -83,7 +89,8 @@ export interface AudioBackend {
   readonly transport: TransportLike;
   /** Unlocks audio; must be called from a user gesture on mobile browsers. */
   start(): Promise<void>;
-  createVoice(part: Part): VoiceLike;
+  /** Reference voices use the same sound engine, but bypass the transport fade. */
+  createVoice(part: Part, reference?: boolean): VoiceLike;
   createClick(): ClickLike;
   /**
    * Downloads what the voices of these parts need to sound for notes in
@@ -147,6 +154,8 @@ export interface MetronomeSettings {
 export const DEFAULT_METRONOME: MetronomeSettings = { on: false, gain: 0.7 };
 
 
+export interface AuditionNote { partId: string; midi: number; eventId: string; startMs: number }
+
 export interface LoopRange {
   startMs: number;
   endMs: number;
@@ -178,6 +187,9 @@ export class Player {
   /** Last position reported while playing, to hide tiny backward wobbles. */
   private lastHeardMs = -1;
   private monitorMuted = false;
+  private auditionVoice: VoiceLike | undefined;
+  private auditionDone: ((outputDelayMs: number) => void) | undefined;
+  private auditionVersion = 0;
   private metronome: MetronomeSettings = { ...DEFAULT_METRONOME };
   private click: ClickLike | undefined;
   private parts: Part[] = [];
@@ -208,12 +220,24 @@ export class Player {
 
   /** Replaces the score being played. Stops playback and resets position. */
   load(timeline: PlaybackTimeline, parts: Part[]): void {
+    this.stopAudition();
     const t = this.backend.transport;
     t.stop();
     t.cancel(0);
     this.resumeEvent = undefined;
     this.loopEvent = undefined;
-    for (const voice of this.voices.values()) voice.releaseAll();
+    for (const [id, voice] of this.voices) {
+      voice.releaseAll();
+      const oldPart = this.parts.find(part => part.id === id);
+      const newPart = parts.find(part => part.id === id);
+      // MusicXML part IDs can be reused by unrelated scores. A voice closes
+      // over its part metadata, so do not reuse a choir sampler for an organ.
+      if (!oldPart || !newPart || oldPart.kind !== newPart.kind || oldPart.family !== newPart.family
+          || oldPart.voiceRole !== newPart.voiceRole) {
+        voice.dispose?.();
+        this.voices.delete(id);
+      }
+    }
     this.timeline = timeline;
 
     for (const part of parts) {
@@ -259,6 +283,7 @@ export class Player {
    */
   async play(movingAt = 0): Promise<void> {
     if (!this.timeline) return;
+    this.stopAudition();
     await this.backend.start();
     const t = this.backend.transport;
     if (t.state === 'started') return;
@@ -304,6 +329,7 @@ export class Player {
   }
 
   private silence(halt: (now: number) => void): void {
+    this.stopAudition();
     this.startFloor = null;
     const now = this.backend.currentTime();
     halt(now);
@@ -358,6 +384,7 @@ export class Player {
   }
 
   seek(ms: number): void {
+    this.stopAudition();
     const clamped = Math.min(Math.max(0, ms), this.durationMs);
     this.releaseAll();
     this.lastHeardMs = -1;
@@ -416,6 +443,58 @@ export class Player {
       const seconds = (note.endMs - note.startMs) / 1000 / this.tempo / Math.max(speed, 0.5);
       this.voices.get(note.partId)?.trigger(note.midi, Math.min(SCRUB_NOTE_MAX_SEC, seconds), now, note.accent * gain);
     }
+  }
+
+  /** Play a single score note with the same recorded sample/synthesized
+   * fallback, timbre, pan and note dynamics as normal playback. An isolated
+   * voice bypasses the transport's pause fade; no other part or metronome
+   * starts. A deliberately tapped muted voice remains audible at its saved
+   * gain (or default if zero), without changing the mixer. */
+  async audition(note: AuditionNote, finished: (outputDelayMs: number) => void): Promise<void> {
+    this.stopAudition();
+    const version = this.auditionVersion;
+    this.auditionDone = finished;
+    const part = this.parts.find(p => p.id === note.partId);
+    const timelineNote = this.timeline?.notes.find(n => n.partId === note.partId && n.midi === note.midi
+      && n.eventIds.includes(note.eventId) && n.startMs <= note.startMs && note.startMs < n.endMs);
+    if (!part || !timelineNote || this.playing) { this.stopAudition(); return; }
+    try {
+      await this.backend.start();
+      if (version !== this.auditionVersion) return;
+      if (this.playing) { this.stopAudition(); return; }
+      const voice = this.auditionVoice = this.backend.createVoice(part, true);
+      const sound = partSounds(this.parts, this.leads)[part.id]!;
+      voice.setTimbre?.(sound.timbre);
+      voice.setPan?.(sound.pan);
+      const mix = this.mix[part.id] ?? DEFAULT_MIX;
+      const effective = this.monitorMuted ? 0 : effectiveGains(this.mix)[part.id] ?? 0;
+      voice.setVolumeDb(gainToDb(effective || clamp01(mix.gain) || DEFAULT_MIX.gain));
+      // Allow the same channel/filter ramps used by playback to settle
+      // before attacking the note.
+      const time = this.backend.currentTime() + REFERENCE_SETUP_SEC;
+      voice.setDynamics?.(timelineNote.level, time, true);
+      voice.trigger(note.midi, REFERENCE_SEC, time, timelineNote.accent);
+      const tail = voice.releaseTailSec?.() ?? 0.8;
+      this.backend.atAudioTime(() => {
+        if (version === this.auditionVersion) this.stopAudition();
+      }, time + REFERENCE_SEC + tail);
+    } catch (error) {
+      if (version === this.auditionVersion) this.stopAudition();
+      throw error;
+    }
+  }
+
+  stopAudition(): number {
+    ++this.auditionVersion;
+    const voice = this.auditionVoice;
+    this.auditionVoice = undefined;
+    if (voice?.dispose) voice.dispose();
+    else voice?.releaseAll();
+    const done = this.auditionDone;
+    this.auditionDone = undefined;
+    const latency = Math.max(0, this.backend.outputLatency() * 1000);
+    done?.(latency);
+    return latency;
   }
 
   /** Rehearsal tempo as a factor of the written tempo (1 = as written). */
