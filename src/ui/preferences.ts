@@ -15,6 +15,8 @@ export interface Preferences {
   hearOthers?: boolean;
   /** Display written pitch names below vocal notes. */
   noteNames?: boolean;
+  /** Show the tuner panel; never persist microphone activation. */
+  tuner?: boolean;
   metronome?: Partial<MetronomeSettings>;
 }
 

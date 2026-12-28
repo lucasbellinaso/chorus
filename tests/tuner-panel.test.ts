@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTunerPanel, type TunerSnapshot } from '../src/ui/tuner-panel';
+import { setLocale } from '../src/i18n';
+
+describe('optional tuner panel', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setLocale('pt');
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  });
+
+  it('a requested panel never opens a microphone until clicked, shows tune/rest/octave error and releases resources', async () => {
+    const track = { stop: vi.fn(), addEventListener: vi.fn() };
+    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    let hz = 440;
+    const rate = 48000;
+    const analyser = {
+      fftSize: 0, disconnect: vi.fn(),
+      getFloatTimeDomainData(buffer: Float32Array) {
+        for (let i = 0; i < buffer.length; i++) buffer[i] = 0.2 * Math.sin(2 * Math.PI * hz * i / rate);
+      },
+    };
+    const node = () => ({ type: '', Q: { value: 0 }, frequency: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() });
+    const context = {
+      sampleRate: rate, state: 'running',
+      resume: vi.fn(async () => undefined), close: vi.fn(async () => undefined),
+      createBiquadFilter: node, createAnalyser: () => analyser, createMediaStreamSource: node,
+    };
+    const deps = { microphone: vi.fn(async () => stream), context: () => context as unknown as AudioContext };
+    let snapshot: TunerSnapshot = {
+      target: { kind: 'note', midi: 69, partId: 'P1', eventId: 'one', startMs: 0, endMs: 3000 },
+      ms: 0, playing: false, tempoFactor: 1,
+    };
+    const panel = createTunerPanel(() => snapshot, deps);
+    document.body.append(panel.element);
+    const status = () => panel.element.querySelector('.tuner-status')?.textContent;
+    const reading = () => panel.element.querySelector('.tuner-reading')?.textContent;
+    expect(panel.element.hidden).toBe(true);
+    panel.setVisible(true); // same operation as opening ?tuner=1
+    expect(status()).toBe('Microfone desligado');
+    expect(deps.microphone).not.toHaveBeenCalled();
+    panel.element.querySelector('button')!.click();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(deps.microphone).toHaveBeenCalledOnce();
+    expect(panel.element.querySelector('.tuner-target')?.textContent).toBe('Lá4');
+    expect(status()).toBe('Afinado');
+    hz = 220;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(status()).toBe('Grave');
+    expect(reading()).toMatch(/^-120[01] ¢$/); // exact octave, not in tune
+    snapshot = { ...snapshot, target: { kind: 'rest' }, ms: 3100 };
+    await vi.advanceTimersByTimeAsync(100);
+    expect(status()).toBe('Sem nota-alvo');
+    expect(reading()).toBe('—');
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(context.close).toHaveBeenCalledOnce();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(status()).toBe('Microfone desligado');
+    expect(deps.microphone).toHaveBeenCalledOnce(); // no automatic restart
+    panel.setVisible(false);
+  });
+});
