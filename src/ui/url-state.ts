@@ -11,7 +11,7 @@ export interface RehearsalSettings {
   tempo?: number;
   /** Optional per-rehearsal note name display. */
   noteNames?: boolean;
-  /** Requests the tuner panel, never microphone permission or capture. */
+  /** Requests the tuner panel; capture starts only from an explicit user gesture. */
   tuner?: boolean;
   /** Printed measure numbers of the looped passage. */
   loop?: { from: string; to: string };

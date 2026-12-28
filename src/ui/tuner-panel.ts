@@ -16,6 +16,8 @@ export interface TunerSnapshot {
 export interface TunerPanel {
   element: HTMLElement;
   setVisible(visible: boolean): void;
+  /** Start from an explicit tuner setting or playback gesture. */
+  activate(): void;
   stopCapture(): void;
   refresh(): void;
 }
@@ -56,12 +58,10 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   octave.hidden = true;
   const status = el('span', 'tuner-status');
   status.setAttribute('aria-live', 'off'); // avoid announcing every pitch sample
-  const mic = el('button', 'tuner-mic');
-  mic.type = 'button';
   const monitor = el('button', 'tuner-monitor');
   monitor.type = 'button';
   const hint = el('span', 'tuner-hint');
-  panel.append(title, targetLabel, target, hz, gauge, reading, octave, status, mic, monitor, hint);
+  panel.append(title, targetLabel, target, hz, gauge, reading, octave, status, monitor, hint);
 
   let timer: number | undefined;
   let last: TunerSnapshot | undefined;
@@ -96,10 +96,6 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       resetMeasurement();
     }
   }
-  const micLabel: Record<CaptureState, MessageKey> = {
-    off: 'tuner.activate', requesting: 'tuner.cancel', active: 'tuner.stop',
-    denied: 'tuner.activate', unavailable: 'tuner.activate',
-  };
   const captureStatus: Record<Exclude<CaptureState, 'active'>, MessageKey> = {
     off: 'tuner.off', requesting: 'tuner.requesting', denied: 'tuner.denied', unavailable: 'tuner.unavailable',
   };
@@ -124,11 +120,10 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     }
     last = s;
     previousKey = key;
-    mic.textContent = t(micLabel[capture.state]);
-    mic.setAttribute('aria-label', t(micLabel[capture.state]));
     monitor.textContent = t(hearApp ? 'tuner.monitorOn' : 'tuner.monitorOff');
     monitor.setAttribute('aria-pressed', String(hearApp));
-    monitor.disabled = capture.state !== 'active';
+    monitor.hidden = capture.state !== 'active';
+    hint.hidden = capture.state !== 'active';
     hint.textContent = t(hearApp ? 'tuner.headphones' : 'tuner.silentHint');
     if (capture.state !== 'active') {
       clearIndicator();
@@ -140,7 +135,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       status.textContent = t(`tuner.${s.target.kind === 'note' ? 'rest' : s.target.kind}`);
       return;
     }
-    // Analysis frames cover the preceding ~85–100 ms of microphone audio.
+    // Analysis frames cover the preceding ~170–185 ms of microphone audio.
     // Don't judge the beginning of a new target or a note crossed by a seek.
     if (performance.now() < Math.max(settleUntil, audioSettlesAt) || (s.playing && s.ms - note.startMs < guardMs * s.tempoFactor)) {
       clearIndicator();
@@ -196,10 +191,11 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     setMonitor(!hearApp);
     update();
   });
-  mic.addEventListener('click', () => {
-    if (capture.state === 'active' || capture.state === 'requesting') capture.stop();
-    else if (!panel.hidden && !document.hidden) { hearApp = false; void capture.start(); }
-  });
+  function activate(): void {
+    if (panel.hidden || document.hidden || capture.state === 'active' || capture.state === 'requesting') return;
+    hearApp = false;
+    void capture.start();
+  }
   // Do not resume microphone access automatically when returning to the app.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { capture.stop(); stopTimer(); }
@@ -215,6 +211,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       if (!visible) { stopTimer(); capture.stop(); resetMeasurement(); }
       else { update(); startTimer(); }
     },
+    activate,
     stopCapture() { capture.stop(); resetMeasurement(); if (!panel.hidden) update(); },
     refresh() { if (!panel.hidden) update(); },
   };

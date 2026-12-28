@@ -22,7 +22,7 @@ The Trainer may open MusicXML files chosen by the user on their own device. Such
 A score link carries the compressed MusicXML after `#` in the address. The fragment is not sent to the web server, so Chorus does not host, store or redistribute the score: it goes from the person who shares the link to the people who open it, through the messaging app they choose, as when they send a PDF. Responsibility for sharing it stays with the person who shares it, and the page says so next to the Share button.
 
 ## Privacy
-No mandatory accounts or tracking. Chorus will use the microphone only for the planned, opt-in recording feature (roadmap Stage 3): it asks permission explicitly, keeps recordings on the device and never uploads them; sharing happens only when the user exports a `.chorus` package. Review any future external services separately.
+No mandatory accounts or tracking. The optional vocal tuner uses the microphone only after the user enables it or taps Play with the panel visible, subject to browser permission. Pitch analysis is local, never recorded or uploaded; disabling the tuner or leaving the page stops capture. A shared link alone cannot activate the microphone. Recorded-voice packages are deferred. Review any future external services separately.
 
 ## Recordings in `.chorus` packages
 A recording belongs to the singers who made it. The package manifest records who recorded each part and their permission to share it with the choir, separately from the score's license.

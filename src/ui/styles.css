@@ -528,7 +528,7 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .tuner-octave[hidden] { display: none; }
 .tuner-monitor { min-height: 44px; width: 100%; padding: 3px; font-size: 0.72rem; }
 .tuner-monitor[aria-pressed="true"] { background: var(--brand); color: #fff; }
-.tuner-mic { min-height: 44px; width: 100%; padding: 3px; font-size: 0.75rem; font-weight: 600; }
+.tuner-monitor[hidden], .tuner-hint[hidden] { display: none; }
 @media (orientation: landscape) and (max-height: 500px) {
   .tuner-panel { padding: 3px; gap: 2px; }
   .tuner-panel .tuner-gauge { min-height: 50px; }
