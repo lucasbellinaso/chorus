@@ -255,6 +255,37 @@ describe('player scheduling', () => {
     expect(player.getMix('PT')).toEqual({ gain: 0.8, mute: true, solo: true });
   });
 
+  it('does not resume the musical audio clock or lose initial notes while microphone permission/route is pending', async () => {
+    let routeReady!: () => void;
+    const f = setup();
+    const route = new Promise<void>(resolve => { routeReady = resolve; });
+    const play = f.player.play(0, () => route);
+    await Promise.resolve();
+    f.setClock(4);
+    expect(f.started()).toBe(0);
+    expect(f.transport.state).toBe('stopped');
+    expect(f.player.positionMs).toBe(0);
+    routeReady();
+    await play;
+    expect(f.started()).toBe(1);
+    expect(f.transport.state).toBe('started');
+    f.transport.fire(0, 1);
+    expect(f.voices.get('PS')!.triggers).toHaveLength(1);
+  });
+  it('stop cancels a pending microphone-gated Play', async () => {
+    let routeReady!: () => void;
+    const f = setup();
+    const play = f.player.play(0, () => new Promise<void>(resolve => { routeReady = resolve; }));
+    // Drain the sample readiness microtasks so the gate is entered.
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    expect(routeReady).toBeTypeOf('function');
+    f.player.stop();
+    await play;
+    routeReady();
+    await Promise.resolve();
+    expect(f.started()).toBe(0);
+    expect(f.transport.state).toBe('stopped');
+  });
   it('keeps transport and position stopped until background timbres are ready and voices primed', async () => {
     let ready!: () => void;
     const samples = new Promise<void>(resolve => { ready = resolve; });

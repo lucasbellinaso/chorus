@@ -239,7 +239,7 @@ export class Player {
 
   /** Wait for the score's samples or the fallback deadline; no score time
    * elapses here. Cancellation never allows a late download to start music. */
-  private async readyForPlay(timeline: PlaybackTimeline): Promise<boolean> {
+  private async readyForPlay(timeline: PlaybackTimeline, beforeStart?: () => Promise<void>): Promise<boolean> {
     this.invalidateStart();
     const version = this.playVersion;
     const canceled = new Promise<void>(resolve => { this.cancelStart = resolve; });
@@ -247,8 +247,19 @@ export class Player {
       const samples = this.prepare(timeline, this.parts).catch(error => {
         console.warn('recorded sounds unavailable, using synthesized ones', error);
       });
-      await Promise.race([Promise.all([this.backend.start(),
-        waitAtMost(Promise.race([samples, canceled]), PLAY_SAMPLE_BUDGET_MS)]), canceled]);
+      const prepared = waitAtMost(Promise.race([samples, canceled]), PLAY_SAMPLE_BUDGET_MS);
+      if (beforeStart) {
+        // The trainer unlocks Web Audio in the gesture. Do not attempt a
+        // backend resume while getUserMedia is switching hardware routes:
+        // its timeout could expire while the permission prompt is open.
+        await Promise.race([prepared, canceled]);
+        if (version !== this.playVersion || this.timeline !== timeline) return false;
+        await Promise.race([beforeStart(), canceled]);
+        if (version !== this.playVersion || this.timeline !== timeline) return false;
+        await Promise.race([this.backend.start(), canceled]);
+      } else {
+        await Promise.race([Promise.all([this.backend.start(), prepared]), canceled]);
+      }
       return version === this.playVersion && this.timeline === timeline;
     } finally {
       if (version === this.playVersion) {
@@ -322,11 +333,11 @@ export class Player {
    * is let go: playback starts ahead by the time until it is heard, and the
    * position keeps moving at that speed meanwhile instead of standing still.
    */
-  async play(movingAt = 0): Promise<void> {
+  async play(movingAt = 0, beforeStart?: () => Promise<void>): Promise<void> {
     const timeline = this.timeline;
     if (!timeline || this.playing) return;
     this.stopAudition();
-    if (!await this.readyForPlay(timeline)) return;
+    if (!await this.readyForPlay(timeline, beforeStart)) return;
     const t = this.backend.transport;
     if (t.state === 'started') return;
     // Sampler construction is outside the transport callback. The first

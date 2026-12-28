@@ -36,14 +36,21 @@ export function silentWav(): Uint8Array {
   return bytes;
 }
 
-/** Call inside the tap on Play, before anything is awaited. */
-export function keepAudible(): void {
-  const nav = navigator as Navigator & { audioSession?: { type: string } };
+/** Do not force a playback-only audio session while the tuner is capturing.
+ * Only change the session on actual route transitions, not each Play. */
+export function setCaptureAudioSession(duplex: boolean, nav = navigator as Navigator & { audioSession?: { type: string } }): void {
   try {
-    if (nav.audioSession) nav.audioSession.type = 'playback';
+    const type = duplex ? 'play-and-record' : 'playback';
+    if (nav.audioSession && nav.audioSession.type !== type) nav.audioSession.type = type;
   } catch {
-    /* not allowed here */
+    /* unsupported or not allowed here */
   }
+}
+
+/** Call inside the tap on Play, before anything is awaited. */
+export function keepAudible(duplex = false): void {
+  const nav = navigator as Navigator & { audioSession?: { type: string } };
+  setCaptureAudioSession(duplex, nav);
   if (!isAppleTouch() || nav.audioSession) return;
   if (!silent) {
     silent = document.createElement('audio');

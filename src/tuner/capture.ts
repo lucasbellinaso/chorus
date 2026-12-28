@@ -14,8 +14,10 @@ export type CaptureState = 'off' | 'requesting' | 'active' | 'denied' | 'unavail
 export interface CaptureDeps {
   microphone(): Promise<MediaStream>;
   context(): AudioContext;
+  /** False when the player owns this context; only disconnect mic nodes. */
+  ownsContext?: boolean;
 }
-const browserDeps: CaptureDeps = {
+export const browserCaptureDeps: CaptureDeps = {
   microphone: () => navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false },
     video: false,
@@ -37,7 +39,7 @@ export class TunerCapture {
   private detector = new OctaveBankDetector();
   state: CaptureState = 'off';
 
-  constructor(private readonly changed: (state: CaptureState) => void, private readonly deps = browserDeps) {}
+  constructor(private readonly changed: (state: CaptureState) => void, private readonly deps = browserCaptureDeps) {}
 
   private status(next: CaptureState): void {
     this.state = next;
@@ -163,7 +165,7 @@ export class TunerCapture {
     }
     this.bands = [];
     this.centers = [];
-    if (this.context && this.context.state !== 'closed') void this.context.close().catch(() => undefined);
+    if (this.deps.ownsContext !== false && this.context && this.context.state !== 'closed') void this.context.close().catch(() => undefined);
     this.stream = this.source = this.analyser = undefined;
     this.context = undefined;
     this.buffer = undefined;
