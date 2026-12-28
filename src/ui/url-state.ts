@@ -9,6 +9,10 @@ export interface RehearsalSettings {
   voices?: string[];
   /** Tempo in percent of the written tempo. */
   tempo?: number;
+  /** Optional per-rehearsal note name display. */
+  noteNames?: boolean;
+  /** Requests the tuner panel, never microphone permission or capture. */
+  tuner?: boolean;
   /** Printed measure numbers of the looped passage. */
   loop?: { from: string; to: string };
 }
@@ -34,6 +38,10 @@ export function parseSettings(search: string): RehearsalSettings {
   if (voices.length > 0) settings.voices = [...new Set(voices)].slice(0, 32);
   const tempo = Number.parseInt(params.get('tempo') ?? '', 10);
   if (Number.isInteger(tempo) && tempo >= TEMPO_MIN && tempo <= TEMPO_MAX) settings.tempo = tempo;
+  for (const [key, field] of [['notes', 'noteNames'], ['tuner', 'tuner']] as const) {
+    const value = params.get(key);
+    if (value === '1' || value === '0') settings[field] = value === '1';
+  }
   const loop = /^([\w.]{1,12})-([\w.]{1,12})$/.exec(params.get('loop') ?? '');
   if (loop) settings.loop = { from: loop[1]!, to: loop[2]! };
   return settings;
@@ -42,10 +50,12 @@ export function parseSettings(search: string): RehearsalSettings {
 /** Writes settings into a query string, keeping unrelated parameters such as lang. */
 export function serializeSettings(settings: RehearsalSettings, currentSearch = ''): string {
   const params = new URLSearchParams(currentSearch);
-  for (const key of ['score', 'voice', 'tempo', 'loop']) params.delete(key);
+  for (const key of ['score', 'voice', 'tempo', 'loop', 'notes', 'tuner']) params.delete(key);
   if (settings.score) params.set('score', settings.score);
   if (settings.voices?.length) params.set('voice', settings.voices.join(','));
   if (settings.tempo !== undefined && settings.tempo !== 100) params.set('tempo', String(settings.tempo));
+  if (settings.noteNames !== undefined) params.set('notes', settings.noteNames ? '1' : '0');
+  if (settings.tuner !== undefined) params.set('tuner', settings.tuner ? '1' : '0');
   if (settings.loop) params.set('loop', `${settings.loop.from}-${settings.loop.to}`);
   const text = params.toString();
   return text ? `?${text}` : '';

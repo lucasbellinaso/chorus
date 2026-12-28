@@ -39,6 +39,7 @@ export const pt: Messages = {
   'exercise.scale': 'Escala com notas longas',
   'exercise.five': 'Aquecimento — cinco notas',
   'exercise.arpeggio': 'Aquecimento — arpejos',
+  'settings.shareSettings': 'Incluir configurações de ensaio ao compartilhar',
   'settings.noteNames': 'Mostrar nomes das notas',
   'noteName.C': 'Dó',
   'noteName.D': 'Ré',

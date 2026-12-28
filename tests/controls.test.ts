@@ -19,6 +19,14 @@ describe('rehearsal settings in the address', () => {
     expect(parseSettings('?tempo=10')).toEqual({});
   });
 
+  it('round-trips optional rehearsal flags without changing unrelated parameters', () => {
+    const options = { noteNames: true, tuner: true, tempo: 75 };
+    expect(parseSettings(serializeSettings(options))).toEqual(options);
+    expect(parseSettings('?notes=0&tuner=0')).toEqual({ noteNames: false, tuner: false });
+    expect(parseSettings('?notes=yes&tuner=auto')).toEqual({});
+    expect(serializeSettings({}, '?lang=es&notes=1&tuner=1')).toBe('?lang=es');
+  });
+
   it('accepts only plain relative paths inside the site', () => {
     expect(isSafeScorePath('scores/ave-verum.musicxml')).toBe(true);
     expect(isSafeScorePath('scores/Ave Verum (Byrd).mxl')).toBe(true);
