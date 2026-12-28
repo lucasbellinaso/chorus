@@ -12,7 +12,8 @@ import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { withNoteNames } from '../notation/note-names';
 import { createTunerPanel } from './tuner-panel';
-import { targetAt, targetForEvent, type TunerTarget } from '../tuner/target';
+import { targetAt, type TunerTarget } from '../tuner/target';
+import { planScoreTap } from './note-tap';
 import { ReferenceTone } from '../audio/reference-tone';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
@@ -20,7 +21,6 @@ import type { NotationLayout, NotationView } from '../notation/osmd-view';
 import type { Part, Score } from '../model/score';
 import {
   buildTimeline,
-  eventStartMs,
   activeEventsUntil,
   loopRangeForMeasures,
   measureInstanceAt,
@@ -1457,7 +1457,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     resetPrefsNote.textContent = t('prefs.resetDone');
   });
   function setTuner(on: boolean): void {
-    if (!on) { clearTappedNote(); referenceTone.close(); }
     state.tunerOn = on;
     tunerBox.checked = on;
     tunerPanel.setVisible(on);
@@ -1815,18 +1814,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (justDragged) return;
     const id = state.view?.eventAt(event.target);
     if (!id || !state.timeline) return;
-    const ms = eventStartMs(state.timeline, id);
-    if (ms === undefined) return;
-    const audition = state.tunerOn && !state.player?.playing && !state.starting && !resumeAfterDrag && !scoreTask;
-    seekTo(ms);
-    if (!audition) return;
-    const target = targetForEvent(state.timeline, id);
-    if (target.kind !== 'note') return; // never guess one pitch of a chord
-    tappedNote = { target, timeline: state.timeline };
+    const tap = planScoreTap(state.timeline, id, {
+      playing: state.player?.playing ?? false,
+      busy: state.starting || resumeAfterDrag || !!scoreTask,
+      tunerOn: state.tunerOn,
+    });
+    if (!tap) return;
+    seekTo(tap.ms);
+    if (!tap.reference) return;
+    tappedNote = { target: tap.reference, timeline: state.timeline };
     renderHighlight();
     keepAudible();
-    referenceTone.play(target.midi);
-    tunerPanel.activate();
+    referenceTone.play(tap.reference.midi);
+    if (tap.activateTuner) tunerPanel.activate();
     tunerPanel.refresh();
   });
 

@@ -4,6 +4,7 @@ import { parseMusicXml } from '../src/import';
 import { buildTimeline } from '../src/timeline/timeline';
 import { targetAt, targetForEvent, targetName } from '../src/tuner/target';
 import { scoreXml } from './helpers';
+import { planScoreTap } from '../src/ui/note-tap';
 
 const note = (step: string, octave: number, extra = '') => `<note>${extra}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration></note>`;
 const score = parseMusicXml(scoreXml([
@@ -27,6 +28,22 @@ describe('voice target from the heard timeline', () => {
     expect(targetForEvent(timeline, soprano.eventId)).toMatchObject({ kind: 'note', midi: 67 });
     expect(targetForEvent(timeline, rest.eventId)).toEqual({ kind: 'rest' });
     expect(targetForEvent(timeline, chord.eventId)).toEqual({ kind: 'ambiguous' });
+  });
+  it('auditions with the tuner off without activating capture', () => {
+    const event = timeline.events.find(item => item.partId === 'P1' && item.startMs === 0)!;
+    const state = { playing: false, busy: false, tunerOn: false };
+    const off = planScoreTap(timeline, event.eventId, state);
+    expect(off).toMatchObject({ ms: 0, reference: { midi: 48 }, activateTuner: false });
+    expect(planScoreTap(timeline, event.eventId, { ...state, tunerOn: true }))
+      .toEqual({ ...off, activateTuner: true });
+    // While playing or waiting for playback, a tap navigates without overlay.
+    expect(planScoreTap(timeline, event.eventId, { ...state, playing: true, tunerOn: true }))
+      .toEqual({ ms: 0, activateTuner: false });
+    expect(planScoreTap(timeline, event.eventId, { ...state, busy: true }))
+      .toEqual({ ms: 0, activateTuner: false });
+    const rest = timeline.events.find(item => item.partId === 'P1' && item.kind === 'rest')!;
+    expect(planScoreTap(timeline, rest.eventId, state))
+      .toEqual({ ms: rest.startMs, activateTuner: false });
   });
   it('keeps tied pitches through measure boundaries and follows repeats', () => {
     const tied = (type: string) => `<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><tie type="${type}"/></note>`;
