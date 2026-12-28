@@ -286,6 +286,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const playhead = el('div', { class: 'playhead', 'aria-hidden': 'true' });
   sheetFrame.append(sheet, playhead);
   const scoreAndTuner = el('div', { class: 'score-and-tuner' });
+  let tunerMonitorMuted = false;
   const tunerPanel = createTunerPanel(() => {
     const ms = currentMs();
     return {
@@ -293,6 +294,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       score: state.score, ms, playing: state.player?.playing ?? false,
       tempoFactor: state.player?.tempoFactor ?? state.tempo / 100,
     };
+  }, undefined, (muted) => {
+    tunerMonitorMuted = muted;
+    state.player?.setMonitorMuted(muted);
   });
   scoreAndTuner.append(sheetFrame, tunerPanel.element);
   notation.append(notationStatus, scoreAndTuner);
@@ -1267,6 +1271,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
     player.setLeadVoices(leadVoices(voiceChoice()));
     player.setMetronome(state.metronome);
+    player.setMonitorMuted(tunerMonitorMuted);
     player.setTempo(state.tempo / 100);
     player.onEnd(() => {
       renderTransport();

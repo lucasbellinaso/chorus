@@ -16,7 +16,7 @@ export interface CaptureDeps {
 }
 const browserDeps: CaptureDeps = {
   microphone: () => navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false },
     video: false,
   }),
   context: () => new AudioContext(),
