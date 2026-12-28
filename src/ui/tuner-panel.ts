@@ -16,9 +16,11 @@ export interface TunerSnapshot {
 export interface TunerPanel {
   element: HTMLElement;
   setVisible(visible: boolean): void;
-  /** Start from an explicit tuner setting or playback gesture. */
+  /** Start from an explicit tuner setting, note tap or playback gesture. */
   activate(): void;
   stopCapture(): void;
+  /** Do not analyze the reference tone or its acoustic tail. */
+  setReferencePlaying(playing: boolean, outputDelayMs?: number): void;
   refresh(): void;
 }
 
@@ -70,6 +72,8 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   let hearApp = true;
   let muted = false;
   let audioSettlesAt = 0;
+  let referencePlaying = false;
+  let referenceSettlesAt = 0;
   const stability = new PitchStability();
   function clearIndicator(): void {
     stability.reset();
@@ -126,7 +130,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     monitor.setAttribute('aria-pressed', String(hearApp));
     monitor.hidden = capture.state !== 'active';
     hint.hidden = capture.state !== 'active';
-    hint.textContent = t(hearApp ? 'tuner.headphones' : 'tuner.silentHint');
+    hint.textContent = t(!s.playing ? 'tuner.tapNote' : hearApp ? 'tuner.headphones' : 'tuner.silentHint');
     if (capture.state !== 'active') {
       clearIndicator();
       status.textContent = t(captureStatus[capture.state]);
@@ -137,9 +141,14 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       status.textContent = t(`tuner.${s.target.kind === 'note' ? 'rest' : s.target.kind}`);
       return;
     }
+    if (referencePlaying) {
+      clearIndicator();
+      status.textContent = t('tuner.reference');
+      return;
+    }
     // Analysis frames cover the preceding ~170–185 ms of microphone audio.
     // Don't judge the beginning of a new target or a note crossed by a seek.
-    if (performance.now() < Math.max(settleUntil, audioSettlesAt) || (s.playing && s.ms - note.startMs < guardMs * s.tempoFactor)) {
+    if (performance.now() < Math.max(settleUntil, audioSettlesAt, referenceSettlesAt) || (s.playing && s.ms - note.startMs < guardMs * s.tempoFactor)) {
       clearIndicator();
       status.textContent = t('tuner.listening');
       return;
@@ -214,6 +223,12 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       else { update(); startTimer(); }
     },
     activate,
+    setReferencePlaying(playing, outputDelayMs = 0) {
+      referencePlaying = playing;
+      if (!playing) referenceSettlesAt = performance.now() + Math.max(185, capture.windowMs) + 150 + outputDelayMs;
+      resetMeasurement();
+      if (!panel.hidden) update();
+    },
     stopCapture() { capture.stop(); resetMeasurement(); if (!panel.hidden) update(); },
     refresh() { if (!panel.hidden) update(); },
   };

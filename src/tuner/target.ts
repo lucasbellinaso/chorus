@@ -28,6 +28,20 @@ export function targetAt(timeline: PlaybackTimeline | undefined, ms: number, voi
   return target ?? { kind: 'rest' };
 }
 
+/** A tapped notated event selects its sounding pitch even if no voice is
+ * selected. Use the first played instance, as the existing score seek does.
+ * Tied continuation notes resolve through eventIds; chords remain ambiguous. */
+export function targetForEvent(timeline: PlaybackTimeline, eventId: string): TunerTarget {
+  const event = timeline.events.find(item => item.eventId === eventId);
+  if (!event || event.kind === 'rest') return { kind: 'rest' };
+  const notes = timeline.notes.filter(note => note.partId === event.partId
+    && note.eventIds.includes(eventId) && note.startMs <= event.startMs && event.startMs < note.endMs);
+  if (!notes.length) return { kind: 'rest' };
+  const midi = notes[0]!.midi;
+  if (notes.some(note => note.midi !== midi)) return { kind: 'ambiguous' };
+  return { kind: 'note', eventId, partId: event.partId, midi, startMs: event.startMs, endMs: event.endMs };
+}
+
 const CHROMATIC = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B'] as const;
 const ALTER = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0] as const;
 const NATURAL: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };

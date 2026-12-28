@@ -46,7 +46,7 @@ describe('optional tuner panel', () => {
     expect(band.style.bottom).toBe('35%');
     expect(panel.element.hidden).toBe(true);
     panel.setVisible(true); // same operation as opening ?tuner=1
-    expect(status()).toBe('Toque em Reproduzir para iniciar o afinador');
+    expect(status()).toBe('Toque em uma nota ou em Reproduzir');
     expect(deps.microphone).not.toHaveBeenCalled();
     expect(monitor).not.toHaveBeenCalled();
     expect(panel.element.querySelector('.tuner-mic')).toBeNull();
@@ -56,6 +56,15 @@ describe('optional tuner panel', () => {
     await vi.advanceTimersByTimeAsync(350);
     expect(deps.microphone).toHaveBeenCalledOnce();
     expect(panel.element.querySelector('.tuner-target')?.textContent).toBe('Lá4');
+    expect(status()).toBe('Afinado');
+    panel.setReferencePlaying(true);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(status()).toBe('Ouça a nota…');
+    expect(reading()).toBe('—'); // even a perfectly pitched speaker tone is excluded
+    panel.setReferencePlaying(false, 50);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(reading()).toBe('—'); // microphone window + acoustic/output tail
+    await vi.advanceTimersByTimeAsync(150);
     expect(status()).toBe('Afinado');
     expect(panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!.hidden).toBe(false);
     hz = 220;
@@ -85,7 +94,7 @@ describe('optional tuner panel', () => {
     expect(monitor).toHaveBeenLastCalledWith(false);
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(status()).toBe('Toque em Reproduzir para iniciar o afinador');
+    expect(status()).toBe('Toque em uma nota ou em Reproduzir');
     expect(deps.microphone).toHaveBeenCalledOnce(); // no automatic restart
     panel.activate(); // a new explicit gesture resumes after returning
     await vi.advanceTimersByTimeAsync(350);

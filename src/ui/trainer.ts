@@ -12,14 +12,15 @@ import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { withNoteNames } from '../notation/note-names';
 import { createTunerPanel } from './tuner-panel';
-import { targetAt } from '../tuner/target';
+import { targetAt, type TunerTarget } from '../tuner/target';
+import { planScoreTap } from './note-tap';
+import { ReferenceTone } from '../audio/reference-tone';
 import { ImportError, detectFormat, openScore, parseMusicXml } from '../import';
 import { TRANSPOSE_LIMIT, firstKeyFifths, keyName, transposeMusicXml } from '../import/transpose';
 import type { NotationLayout, NotationView } from '../notation/osmd-view';
 import type { Part, Score } from '../model/score';
 import {
   buildTimeline,
-  eventStartMs,
   activeEventsUntil,
   loopRangeForMeasures,
   measureInstanceAt,
@@ -287,10 +288,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   sheetFrame.append(sheet, playhead);
   const scoreAndTuner = el('div', { class: 'score-and-tuner' });
   let tunerMonitorMuted = false;
+  let tappedNote: { target: Extract<TunerTarget, { kind: 'note' }>; timeline: PlaybackTimeline } | undefined;
   const tunerPanel = createTunerPanel(() => {
     const ms = currentMs();
     return {
-      target: targetAt(state.timeline, ms, voiceParts().map((part) => part.id), state.voices),
+      target: !state.player?.playing && tappedNote && tappedNote.timeline === state.timeline ? tappedNote.target
+        : targetAt(state.timeline, ms, voiceParts().map((part) => part.id), state.voices),
       score: state.score, ms, playing: state.player?.playing ?? false,
       tempoFactor: state.player?.tempoFactor ?? state.tempo / 100,
     };
@@ -298,6 +301,18 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     tunerMonitorMuted = muted;
     state.player?.setMonitorMuted(muted);
   });
+  const referenceTone = new ReferenceTone((playing, latency) => {
+    tunerPanel.setReferencePlaying(playing, latency);
+    if (!playing && !state.player?.playing && !state.starting) releaseAudible();
+  });
+  function clearTappedNote(): void {
+    tappedNote = undefined;
+    referenceTone.stop();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) referenceTone.close();
+  });
+  window.addEventListener('pagehide', () => referenceTone.close());
   scoreAndTuner.append(sheetFrame, tunerPanel.element);
   notation.append(notationStatus, scoreAndTuner);
 
@@ -594,6 +609,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** Tap on a voice button: turns that voice on or off as "my voice". */
   function selectVoice(partId: string): void {
+    clearTappedNote();
     const before = state.voices;
     state.voices = toggleVoice(before, partId, voiceParts().map((p) => p.id));
     state.mode = modeAfterVoiceTap(before, state.voices, state.mode);
@@ -759,6 +775,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       const score = parseMusicXml(xml);
       nameAddedParts(score);
       const position = state.player?.positionMs ?? restMs;
+      clearTappedNote();
       state.player?.stop();
       state.transpose = target;
       state.xml = xml;
@@ -1150,6 +1167,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const { timeline, player, view } = state;
     if (!timeline || !view) return;
     const ms = currentMs();
+    if (!player?.playing && tappedNote && tappedNote.timeline === timeline) {
+      view.highlight([tappedNote.target.eventId]);
+      active = { ids: [], fromMs: 0, untilMs: -1 };
+      view.setFlowPosition(ms);
+      view.revealActive(sheet, bar.offsetHeight);
+      return;
+    }
     // At the very start with nothing playing, show the score clean. Anywhere
     // else (paused, or moved with the bar buttons) show where we are.
     if (!player?.playing && ms === 0) {
@@ -1323,6 +1347,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         state.player.pause();
         releaseAudible();
       } else {
+        clearTappedNote();
         keepAudible();
         const context = state.player ? undefined : audioContext;
         state.starting = true;
@@ -1352,6 +1377,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** Moves the playback position (slider, measure, score) without stopping a fling. */
   function setPosition(ms: number): void {
+    if (tappedNote) clearTappedNote();
     restMs = ms;
     seek.value = String(Math.round(ms));
     state.player?.seek(ms);
@@ -1362,6 +1388,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // ---- Events -------------------------------------------------------------
   playButton.addEventListener('click', () => void togglePlay());
   stopButton.addEventListener('click', () => {
+    clearTappedNote();
     state.player?.stop();
     releaseAudible();
     restMs = state.player ? state.player.positionMs : 0;
@@ -1787,8 +1814,20 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (justDragged) return;
     const id = state.view?.eventAt(event.target);
     if (!id || !state.timeline) return;
-    const ms = eventStartMs(state.timeline, id);
-    if (ms !== undefined) seekTo(ms);
+    const tap = planScoreTap(state.timeline, id, {
+      playing: state.player?.playing ?? false,
+      busy: state.starting || resumeAfterDrag || !!scoreTask,
+      tunerOn: state.tunerOn,
+    });
+    if (!tap) return;
+    seekTo(tap.ms);
+    if (!tap.reference) return;
+    tappedNote = { target: tap.reference, timeline: state.timeline };
+    renderHighlight();
+    keepAudible();
+    referenceTone.play(tap.reference.midi);
+    if (tap.activateTuner) tunerPanel.activate();
+    tunerPanel.refresh();
   });
 
   document.addEventListener('keydown', (event) => {
@@ -2140,6 +2179,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   /** Starts (or joins) the score's share of the loading bar. */
   function beginScore(): LoadingTask {
     if (!scoreTask) {
+      clearTappedNote();
       tunerPanel.stopCapture();
       scoreTask = loading.start(3);
       renderTransport();
