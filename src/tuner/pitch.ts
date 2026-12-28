@@ -1,6 +1,6 @@
 // Local monophonic pitch estimation using the YIN cumulative mean normalized
 // difference. The detector has no target-frequency bias; register is classified separately.
-export const IN_TUNE_CENTS = 10;
+export const IN_TUNE_CENTS = 15;
 export const METER_CENTS = 50;
 export const MIN_HZ = 60;
 export const MAX_HZ = 1200;

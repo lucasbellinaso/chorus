@@ -516,7 +516,7 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .tuner-target { font-size: 1.25rem; line-height: 1.25; }
 .tuner-gauge { flex: 1 1 auto; display: flex; flex-direction: column; width: 100%; align-items: center; min-height: 75px; max-height: 330px; }
 .tuner-track { position: relative; flex: 1 1 auto; width: 17px; min-height: 50px; border: 1px solid #a6b4c2; border-radius: 8px; background: #e3e9ee; }
-.tuner-band { position: absolute; top: 40%; bottom: 40%; left: 0; right: 0; background: #b4e1c9; }
+.tuner-band { position: absolute; left: 0; right: 0; background: #b4e1c9; }
 .tuner-center { position: absolute; top: 50%; left: -5px; right: -5px; border-top: 1px solid #18734b; }
 .tuner-pointer { position: absolute; left: 50%; top: 50%; width: 18px; height: 10px; border: 2px solid white; border-radius: 5px; background: #ad671b; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px #ad671b; }
 .tuner-panel[data-tuning='inTune'] .tuner-pointer { background: var(--go); box-shadow: 0 0 0 1px var(--go); }

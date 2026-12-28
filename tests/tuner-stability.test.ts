@@ -13,6 +13,25 @@ describe('octave-aware stable indicator', () => {
     expect(new PitchStability().push(1200, 0)).toMatchObject({ status: 'inTune', octaves: 1 });
     expect(new PitchStability().push(1230, 0)).toMatchObject({ status: 'sharp', octaves: 1 });
   });
+  it.each([-1, 1])('applies the wider symmetric tolerance and hysteresis (%s)', (sign) => {
+    const filter = new PitchStability();
+    let time = 0;
+    const settle = (cents: number) => {
+      let result;
+      for (let i = 0; i < 40; i++) {
+        result = filter.push(sign * cents, time);
+        time += 50;
+      }
+      return result;
+    };
+    const outside = sign > 0 ? 'sharp' : 'flat';
+    expect(settle(18)?.status).toBe(outside);
+    expect(settle(14)?.status).toBe('inTune');
+    expect(settle(18)?.status).toBe('inTune');
+    expect(settle(21)?.status).toBe(outside);
+    expect(settle(18)?.status).toBe(outside);
+    expect(settle(14)?.status).toBe('inTune');
+  });
   it('requires a second consistent estimate for a major jump', () => {
     const filter = new PitchStability();
     expect(filter.push(0, 0)?.status).toBe('inTune');

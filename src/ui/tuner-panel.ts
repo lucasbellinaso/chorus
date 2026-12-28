@@ -1,7 +1,7 @@
 import { getLocale, t, type MessageKey } from '../i18n';
 import type { Score } from '../model/score';
 import { TunerCapture, type CaptureState, type CaptureDeps } from '../tuner/capture';
-import { centsFromTarget, METER_CENTS, midiHz } from '../tuner/pitch';
+import { centsFromTarget, IN_TUNE_CENTS, METER_CENTS, midiHz } from '../tuner/pitch';
 import { PitchStability } from '../tuner/stability';
 import { targetName, type TunerTarget } from '../tuner/target';
 
@@ -44,6 +44,8 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   bottom.textContent = '−';
   const track = el('div', 'tuner-track');
   const band = el('div', 'tuner-band');
+  const bandInset = 50 * (1 - IN_TUNE_CENTS / METER_CENTS);
+  band.style.top = band.style.bottom = `${bandInset}%`;
   const center = el('div', 'tuner-center');
   const pointer = el('div', 'tuner-pointer');
   pointer.hidden = true;
