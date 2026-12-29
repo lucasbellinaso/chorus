@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { buildTimeline } from '../src/timeline/timeline';
 import { PitchGame, gameFeedback, PITCH_GAME_PATH, GAME_LISTEN_MS } from '../src/tuner/pitch-game';
-import { withGameCups, CUP_MARKER } from '../src/notation/game-cups';
+import { createPitchGameMask } from '../src/ui/pitch-game-mask';
 import { withNoteNames } from '../src/notation/note-names';
 
 const notes = [{ eventId: 'a', startMs: 0, endMs: 4000 }, { eventId: 'b', startMs: 4000, endMs: 8000 }];
@@ -27,8 +27,8 @@ describe('pitch challenge', () => {
       expect(note.startMs).toBe(i * 4000);
       expect(note.endMs - note.startMs).toBe(4000);
     });
-    const decorated = withGameCups(withNoteNames(xml, score, 'pt'));
-    expect(decorated.split(CUP_MARKER)).toHaveLength(11);
+    const decorated = withNoteNames(xml, score, 'pt');
+    expect(decorated).not.toContain('🍷');
     expect(buildTimeline(parseMusicXml(decorated)).notes).toEqual(timeline.notes);
   });
   it('excludes the cue and awards only after strictly more than two continuous seconds', () => {
@@ -78,5 +78,57 @@ describe('pitch challenge', () => {
   });
   it('gives encouraging result messages at the four score tiers', () => {
     expect([0, 5, 8, 10].map(s => gameFeedback(s, 10))).toEqual(['game.practice', 'game.good', 'game.great', 'game.perfect']);
+  });
+});
+
+describe('viewport-local glass mask', () => {
+  it('keeps a single glass for the complete four-second interval and replaces it only at the boundary', () => {
+    const game = new PitchGame(notes);
+    const mask = createPitchGameMask();
+    game.begin();
+    for (const ms of [0, 100, 1200, 2050, 3250, 3999]) {
+      mask.update(game, ms);
+      expect(mask.element.hidden).toBe(false);
+      expect(mask.element.dataset.eventId).toBe('a');
+      expect(game.noteAt(ms)?.startMs).toBe(0);
+    }
+    mask.update(game, 4000);
+    expect(mask.element.dataset.eventId).toBe('b');
+    expect(game.noteAt(4000)?.startMs).toBe(4000);
+    expect(mask.element.querySelectorAll('.game-glass')).toHaveLength(1);
+  });
+
+  it('fills the short bar continuously, clears it immediately and shows the shards after winning', () => {
+    const game = new PitchGame(notes);
+    const mask = createPitchGameMask();
+    const bar = mask.element.querySelector('[role=progressbar]')!;
+    const fill = mask.element.querySelector<HTMLElement>('.game-glass-fill')!;
+    expect(mask.element.querySelector('.game-glass-intact')?.getAttribute('fill')).toBe('none');
+    game.begin();
+    samples(game, 1200, 2250);
+    mask.update(game, 2250);
+    expect(fill.style.transform).toBe('scaleX(0.525)');
+    expect(bar.getAttribute('aria-valuenow')).toBe('52');
+    game.sample(2300, 'a', false);
+    mask.update(game, 2300);
+    expect(fill.style.transform).toBe('scaleX(0)');
+    game.begin();
+    samples(game, 1200, 3250);
+    mask.update(game, 3250);
+    expect(mask.element.dataset.cup).toBe('won');
+    expect(bar.getAttribute('aria-valuenow')).toBe('100');
+    mask.update(game, 3999);
+    expect(mask.element.dataset.cup).toBe('won');
+    mask.update(game, 4000);
+    expect(mask.element.dataset.cup).toBe('pending');
+    expect(bar.getAttribute('aria-valuenow')).toBe('0');
+    game.finish();
+    mask.update(game, 0);
+    expect(mask.element.hidden).toBe(true);
+    game.reset();
+    mask.update(game, 0);
+    expect(mask.element.hidden).toBe(false);
+    mask.update(undefined, 0);
+    expect(mask.element.hidden).toBe(true);
   });
 });
