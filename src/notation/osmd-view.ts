@@ -4,6 +4,8 @@
 // OSMD is imported on demand so the page shell loads first.
 import type { Score } from '../model/score';
 import type { Locale } from '../i18n';
+import { CUP_MARKER, CUP_STEPS, withGameCups } from './game-cups';
+import type { PitchGame } from '../tuner/pitch-game';
 import { withNoteNames } from './note-names';
 import type { PlaybackTimeline } from '../timeline/timeline';
 import { FlowFollower, buildFlowTrack, type FollowerSettings, flowSpeed, flowX, type FlowTrack, type MeasureSpan, flowTimeAt } from './flow';
@@ -115,6 +117,7 @@ export class NotationView {
   private renderTimer = 0;
   private octaveXmlDifference = 3;
   private xml = '';
+  private gameCups: PitchGame | undefined;
   private noteNamesLocale: Locale | undefined;
   private loadQueue: Promise<void> = Promise.resolve();
   private layout: NotationLayout = 'page';
@@ -150,19 +153,20 @@ export class NotationView {
     return this.layout;
   }
 
-  async load(xml: string, score: Score, layout: NotationLayout = this.layout, timeline?: PlaybackTimeline, noteNamesLocale?: Locale): Promise<void> {
+  async load(xml: string, score: Score, layout: NotationLayout = this.layout, timeline?: PlaybackTimeline, noteNamesLocale?: Locale, gameCups?: PitchGame): Promise<void> {
     // Serialize score/layout/label reloads; OSMD mutates one graphical sheet.
-    const pending = this.loadQueue.then(() => this.loadNow(xml, score, layout, timeline, noteNamesLocale));
+    const pending = this.loadQueue.then(() => this.loadNow(xml, score, layout, timeline, noteNamesLocale, gameCups));
     this.loadQueue = pending.catch(() => undefined);
     return pending;
   }
 
-  private async loadNow(xml: string, score: Score, layout: NotationLayout, timeline: PlaybackTimeline | undefined, noteNamesLocale: Locale | undefined): Promise<void> {
+  private async loadNow(xml: string, score: Score, layout: NotationLayout, timeline: PlaybackTimeline | undefined, noteNamesLocale: Locale | undefined, gameCups?: PitchGame): Promise<void> {
     const { OpenSheetMusicDisplay, Pitch } = await loadOsmd();
     this.octaveXmlDifference = Pitch.OctaveXmlDifference;
     this.score = score;
     this.xml = xml;
     this.noteNamesLocale = noteNamesLocale;
+    this.gameCups = gameCups;
     this.layout = layout;
     this.timeline = timeline;
     this.osmd ??= new OpenSheetMusicDisplay(this.container, {
@@ -183,7 +187,9 @@ export class NotationView {
     // A score without beams (as compact links send it): group the notes by
     // the beat, as a printed score would.
     this.osmd.setOptions({ autoBeam: !/<beam[\s>]/.test(xml) });
-    await this.osmd.load(noteNamesLocale ? withNoteNames(xml, score, noteNamesLocale) : xml);
+    let displayXml = noteNamesLocale ? withNoteNames(xml, score, noteNamesLocale) : xml;
+    if (gameCups) displayXml = withGameCups(displayXml);
+    await this.osmd.load(displayXml);
     this.applySpacing(layout);
     this.applyPartVisibility();
     this.render();
@@ -219,6 +225,7 @@ export class NotationView {
     this.osmd.render();
     if (this.layout === 'flow') this.fitFlowHeight();
     this.map = buildRenderMap(this.score, collectGlyphs(this.osmd, this.octaveXmlDifference));
+    this.updateGameCups();
     this.owners = new Map();
     for (const [id, els] of this.map.elements) for (const el of els) this.owners.set(el, id);
     const previous = this.active;
@@ -266,7 +273,41 @@ export class NotationView {
       this.layout = layout;
       return;
     }
-    await this.load(this.xml, this.score, layout, this.timeline, this.noteNamesLocale);
+    await this.load(this.xml, this.score, layout, this.timeline, this.noteNamesLocale, this.gameCups);
+  }
+
+  /** Update only the cup glyphs, never reflow the notation during playback. */
+  setGameCups(cups: PitchGame): void {
+    this.gameCups = cups;
+    this.updateGameCups();
+  }
+
+  private updateGameCups(): void {
+    if (!this.gameCups) return;
+    for (const [id, state] of this.gameCups.cups) {
+      const steps = Math.floor(this.gameCups.progress(id) * CUP_STEPS);
+      for (const word of this.map.lyrics.get(id) ?? []) {
+        if (word.textContent?.trim() !== CUP_MARKER && !word.classList.contains('pitch-game-cup')) continue;
+        if (word.getAttribute('data-cup') === state && word.getAttribute('data-progress') === String(steps)) continue;
+        word.classList.add('pitch-game-cup');
+        word.setAttribute('data-cup', state);
+        word.setAttribute('data-progress', String(steps));
+        // Keep the original label position and text node structure.
+        const text = word.matches('text,tspan') ? word : word.querySelector('text,tspan') ?? word;
+        const leaf = text.classList.contains('pitch-game-label') ? text : text.querySelector('.pitch-game-label') ?? text.querySelector('tspan') ?? text;
+        leaf.classList.add('pitch-game-label');
+        const cup = state === 'won' ? '💥' : '🍷';
+        if (leaf.namespaceURI === 'http://www.w3.org/2000/svg' && leaf.matches('text,tspan')) {
+          const segment = (value: string, color?: string) => {
+            const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+            tspan.textContent = value;
+            if (color) tspan.setAttribute('fill', color);
+            return tspan;
+          };
+          leaf.replaceChildren(segment(cup + ' '), segment('▰'.repeat(steps), '#0b7a46'), segment('▱'.repeat(CUP_STEPS - steps), '#718078'));
+        } else leaf.textContent = cup + ' ' + '▰'.repeat(steps) + '▱'.repeat(CUP_STEPS - steps);
+      }
+    }
   }
 
   /** Gives the playback timeline used to move the score in flow layout. */

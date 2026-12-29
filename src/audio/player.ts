@@ -1,3 +1,4 @@
+import { GAME_CUE_SEC } from '../tuner/pitch-game';
 // Playback of the timeline on an audio transport. The transport runs in
 // "score time": its tempo is fixed at 60 quarter notes per minute, so one
 // beat is one second of the timeline at 100 % tempo, and changing the
@@ -195,6 +196,7 @@ export class Player {
   /** Last position reported while playing, to hide tiny backward wobbles. */
   private lastHeardMs = -1;
   private monitorMuted = false;
+  private pitchGame = false;
   private auditionVoice: VoiceLike | undefined;
   private auditionDone: ((outputDelayMs: number) => void) | undefined;
   private auditionVersion = 0;
@@ -307,7 +309,7 @@ export class Player {
       const beatMs = beatLengthAt(timeline.beats, note.startMs);
       t.schedule((time) => {
         voice.setDynamics?.(note.level, time, note.sudden, dynamicsTimeConstant(beatMs, this.tempo));
-        voice.trigger(note.midi, scoreSeconds / this.tempo, time, note.accent);
+        voice.trigger(note.midi, this.pitchGame ? Math.min(GAME_CUE_SEC, scoreSeconds / this.tempo) : scoreSeconds / this.tempo, time, note.accent);
       }, `${msToTicks(note.startMs)}i`);
     }
     // Metronome clicks ride on the transport like notes, so they follow the
@@ -316,7 +318,7 @@ export class Player {
     this.applyMetronomeVolume();
     for (const beat of timeline.beats) {
       t.schedule((time) => {
-        if (this.metronome.on) this.click?.trigger(beat.accent, time);
+        if (this.metronome.on && !this.pitchGame) this.click?.trigger(beat.accent, time);
       }, `${msToTicks(beat.startMs)}i`);
     }
     t.schedule((time) => {
@@ -480,6 +482,7 @@ export class Player {
   }
 
   private triggerHeld(ms: number, time: number): void {
+    if (this.pitchGame) return; // no reference sound mid-measure on resume
     for (const note of this.heldAt(ms)) {
       this.voices.get(note.partId)?.trigger(note.midi, (note.endMs - ms) / 1000 / this.tempo, time);
     }
@@ -599,6 +602,8 @@ export class Player {
   getMix(partId: string): PartMix {
     return { ...(this.mix[partId] ?? DEFAULT_MIX) };
   }
+
+  setPitchGame(on: boolean): void { this.pitchGame = on; }
 
   setMetronome(change: Partial<MetronomeSettings>): void {
     this.metronome = { ...this.metronome, ...change };

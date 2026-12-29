@@ -9,5 +9,5 @@
 - Use a shared musical timeline; never rely on UI animation timers for audio scheduling.
 - Review dependency licenses and upstream notices before copying code or assets. Never assume a public-domain composition makes every edition or recording public domain.
 - Prefer small reviewable PRs, deterministic fixtures and automated tests. Document assumptions and limitations. Do not claim untested features work.
-- Avoid unnecessary dependencies, tracking, secrets and network services. The maintainer approved an optional local vocal tuner on 2026-12-28: microphone access must be opt-in, stop when disabled, and never record or upload audio. No pitch correction, scoring challenges or synthesized singing voices. Recorded-voice packages are deferred.
+- Avoid unnecessary dependencies, tracking, secrets and network services. The maintainer approved an optional local vocal tuner on 2026-12-28: microphone access must be opt-in, stop when disabled, and never record or upload audio. No pitch correction or synthesized singing voices. The maintainer approved a separate, optional pitch-training minigame on 2026-12-28; scoring must remain scoped to that game, never normal rehearsals. Recorded-voice packages are deferred.
 - Update architecture and roadmap when decisions change. Obtain maintainer approval for major scope or architecture changes.

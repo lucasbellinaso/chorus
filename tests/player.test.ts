@@ -599,3 +599,29 @@ describe('dragging the held music, like a DJ', () => {
     expect(scrubGain(0)).toBe(0);
   });
 });
+
+it('pitch challenge schedules a short reference on each note, but no metronome or resumed held note', async () => {
+  const { player, transport, voices, clicks } = setup();
+  const score = parseMusicXml(readFileSync('public/scores/exercise-pitch-game.musicxml', 'utf8'));
+  const timeline = buildTimeline(score);
+  player.load(timeline, score.parts);
+  player.setPitchGame(true);
+  player.setMetronome({ on: true });
+  await player.play();
+  transport.fire(0, msToTicks(40000));
+  const voice = voices.get(score.parts[0]!.id)!;
+  expect(voice.triggers).toHaveLength(10);
+  expect(voice.triggers.every(t => t[1] === 0.45)).toBe(true);
+  expect(clicks[0]!.clicks).toHaveLength(0);
+  player.pause();
+  player.seek(2000);
+  await player.play();
+  transport.fire(msToTicks(2000), msToTicks(3000));
+  expect(voice.triggers).toHaveLength(10);
+  player.setPitchGame(false);
+  player.stop();
+  await player.play();
+  transport.fire(0, msToTicks(1000));
+  expect(voice.triggers.at(-1)?.[1]).toBe(4);
+  expect(clicks[0]!.clicks).toHaveLength(1);
+});

@@ -12,6 +12,7 @@ import { retryImport } from './retry-import';
 import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { withNoteNames } from '../notation/note-names';
+import { PITCH_GAME_PATH, PitchGame, gameFeedback } from '../tuner/pitch-game';
 import { createTunerPanel } from './tuner-panel';
 import { browserCaptureDeps } from '../tuner/capture';
 import { targetAt, type TunerTarget } from '../tuner/target';
@@ -156,6 +157,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     starting: false,
     seeking: false,
   };
+  let game: PitchGame | undefined;
   let includeShareSettings = false;
   let makingPdf = false; // a PDF is being made
   let abStart: number | null = null; // A marked, waiting for B (measure index)
@@ -202,6 +204,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     exerciseGroup.append(button);
     return button;
   });
+  const gamesLabel = el('p', { class: 'menu-heading' });
+  const gameItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  gameItem.addEventListener('click', () => {
+    closeMenu();
+    void loadUrl(PITCH_GAME_PATH, false);
+  });
   const menuTitle = el('p', { class: 'menu-heading menu-title in-header' });
   const openItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item in-header' });
   const openHint = el('span', { class: 'hint menu-hint in-header' });
@@ -227,7 +235,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const menuExtras = el('div', { class: 'menu-extras' });
   menuExtras.append(...(options.menuExtras ?? []));
   const aboutItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item', 'aria-controls': 'about-sheet' });
-  menu.append(menuSongs, exerciseLabel, exerciseGroup, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, qrItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras, aboutItem);
+  menu.append(menuSongs, exerciseLabel, exerciseGroup, gamesLabel, gameItem, menuScore, pdfItem, menuTitle, openItem, openHint, shareButton, shareFileItem, qrItem, downloadItem, transposeLabel, transposeRow, transposeReset, layoutLabel, layoutButtons, installItem, menuExtras, aboutItem);
   // On a computer the header has room: Minhas músicas and the conductor's
   // tools sit in it as buttons, and the ⋮ menu keeps the rest (styles.css
   // shows them only on a wide screen with a mouse).
@@ -289,6 +297,30 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const playhead = el('div', { class: 'playhead', 'aria-hidden': 'true' });
   sheetFrame.append(sheet, playhead);
   const scoreAndTuner = el('div', { class: 'score-and-tuner' });
+  const gamePanel = el('section', { class: 'pitch-game-panel', hidden: '' });
+  const gameCount = el('strong', { class: 'game-count', 'aria-live': 'polite' });
+  const gameHint = el('span', { class: 'game-hint' });
+  const gameResult = el('strong', { class: 'game-result', role: 'status', hidden: '' });
+  const gameReplay = el('button', { type: 'button', class: 'button game-replay', hidden: '' });
+  gameReplay.addEventListener('click', () => void togglePlay());
+  gamePanel.append(gameCount, gameHint, gameResult, gameReplay);
+
+  function renderGame(): void {
+    gamePanel.hidden = !game;
+    if (!game) return;
+    const count = t('game.count', { score: game.score, total: game.total });
+    if (gameCount.textContent !== count) gameCount.textContent = count;
+    const hint = t('game.instructions');
+    if (gameHint.textContent !== hint) gameHint.textContent = hint;
+    gameHint.hidden = game.finished;
+    gameResult.hidden = !game.finished;
+    const result = game.finished ? t(gameFeedback(game.score, game.total)) : '';
+    if (gameResult.textContent !== result) gameResult.textContent = result;
+    gameReplay.hidden = !game.finished;
+    const replay = t('game.replay');
+    if (gameReplay.textContent !== replay) gameReplay.textContent = replay;
+    state.view?.setGameCups(game);
+  }
   // One physical Web Audio context for playback and mic analysis. The mic
   // owns only its stream and filters, never the shared speaker context.
   let audioContext: AudioContext | undefined;
@@ -301,6 +333,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         : targetAt(state.timeline, ms, voiceParts().map((part) => part.id), state.voices),
       score: state.score, ms, playing: state.player?.playing ?? false,
       tempoFactor: state.player?.tempoFactor ?? state.tempo / 100,
+      pitchGame: !!game,
     };
   }, {
     ...browserCaptureDeps,
@@ -313,6 +346,20 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }, (muted) => {
     tunerMonitorMuted = muted;
     state.player?.setMonitorMuted(muted);
+  }, (snapshot, inTune) => {
+    if (!game || !snapshot.playing || document.hidden || state.starting) {
+      if (game?.interrupt()) renderGame();
+      return;
+    }
+    if (!tunerPanel.captureActive()) {
+      state.player?.pause();
+      if (game.interrupt()) renderGame();
+      say(status, () => t('game.micRequired'));
+      renderTransport();
+      releaseAudible();
+      return;
+    }
+    if (game.sample(snapshot.ms, snapshot.target.kind === 'note' ? snapshot.target.eventId : undefined, inTune)) renderGame();
   });
   const referenceTone = new ReferenceTone((playing, latency) => {
     tunerPanel.setReferencePlaying(playing, latency);
@@ -327,6 +374,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
   function cancelPendingOnHide(): void {
     referenceTone.close();
+    if (game && state.player?.playing) {
+      state.player.pause();
+      game.interrupt();
+      renderGame();
+      releaseAudible();
+      renderTransport();
+    }
     if (state.starting || playQueued) {
       ++startRequest;
       state.starting = false;
@@ -341,7 +395,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
   window.addEventListener('pagehide', cancelPendingOnHide);
   scoreAndTuner.append(sheetFrame, tunerPanel.element);
-  notation.append(notationStatus, scoreAndTuner);
+  notation.append(notationStatus, gamePanel, scoreAndTuner);
 
   // Rehearsal settings (tempo, passage, voice volumes) open in a sheet above
   // the transport bar from its settings button.
@@ -675,6 +729,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   // ---- Tempo and loop -----------------------------------------------------
   function setTempo(percent: number): void {
+    if (game) return;
     state.tempo = Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, Math.round(percent)));
     state.player?.setTempo(state.tempo / 100);
     renderPractice();
@@ -699,6 +754,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function setLoop(change: Partial<State['loop']>): void {
+    if (game) return;
     state.loop = { ...state.loop, ...change };
     if (state.loop.on) abStart = null;
     state.view?.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : abStart !== null ? { from: abStart, to: abStart } : null);
@@ -782,8 +838,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     transposeValue.textContent = n === 0 ? `${t('transpose.original')} · ${key}` : `${n > 0 ? '+' : '−'}${Math.abs(n)} ${t(Math.abs(n) === 1 ? 'transpose.semitone' : 'transpose.semitones')} · ${key}`;
     transposeDown.setAttribute('aria-label', t('transpose.down'));
     transposeUp.setAttribute('aria-label', t('transpose.up'));
-    transposeDown.disabled = !state.originalXml || n <= -TRANSPOSE_LIMIT;
-    transposeUp.disabled = !state.originalXml || n >= TRANSPOSE_LIMIT;
+    transposeDown.disabled = !!game || !state.originalXml || n <= -TRANSPOSE_LIMIT;
+    transposeUp.disabled = !!game || !state.originalXml || n >= TRANSPOSE_LIMIT;
     transposeReset.hidden = n === 0;
     menuItem(transposeReset, 'start', state.originalXml ? t('transpose.reset', { key: keyLabel(state.originalXml) }) : '');
   }
@@ -794,7 +850,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
    * Voices, modes, mix, tempo and passage stay as they are.
    */
   async function setTranspose(n: number): Promise<void> {
-    if (!state.originalXml || !state.score) return;
+    if (game || !state.originalXml || !state.score) return;
     const target = Math.max(-TRANSPOSE_LIMIT, Math.min(TRANSPOSE_LIMIT, n));
     if (target === state.transpose) return;
     try {
@@ -982,7 +1038,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     tempoSlower.textContent = t('tempo.slower');
     tempoFaster.textContent = t('tempo.faster');
     tempoReset.textContent = t('tempo.reset');
-    tempoReset.disabled = state.tempo === 100;
+    tempoReset.disabled = !!game || state.tempo === 100;
+    tempoInput.disabled = loopFrom.disabled = loopTo.disabled = loopToggle.disabled = !!game;
     loopLabel.textContent = t('loop.label');
     loopFromLabel.textContent = t('loop.from');
     loopToLabel.textContent = t('loop.to');
@@ -1026,9 +1083,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setIcon(stopButton, 'start', t('player.stop'));
     stopButton.disabled = !state.timeline;
     setIcon(prevButton, 'prev', t('player.prevMeasure'));
-    prevButton.disabled = !state.timeline;
+    prevButton.disabled = !!game || !state.timeline;
     setIcon(nextButton, 'next', t('player.nextMeasure'));
-    nextButton.disabled = !state.timeline;
+    nextButton.disabled = !!game || !state.timeline;
     const stage: AbStage = state.loop.on ? 'on' : abStart !== null ? 'a' : 'off';
     const barName = (index: number) => state.score?.measures[index]?.number || String(index + 1);
     const abLabel = stage === 'off' ? t('ab.setA') : stage === 'a' ? t('ab.setB', { bar: barName(abStart!) }) : t('ab.off', { from: barName(state.loop.from), to: barName(state.loop.to) });
@@ -1041,15 +1098,16 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     loopQuick.title = abLabel;
     loopQuick.classList.toggle('ab-waiting', stage === 'a');
     setIcon(metronomeButton, 'metronome', t('metronome.toggle'));
-    metronomeButton.setAttribute('aria-pressed', String(state.metronome.on));
+    metronomeButton.setAttribute('aria-pressed', String(!game && state.metronome.on));
+    metronomeButton.disabled = !!game;
     setIcon(settingsButton, 'settings', t('settings.label'));
     settingsButton.setAttribute('aria-pressed', String(!settingsSheet.hidden));
     settingsButton.setAttribute('aria-expanded', String(!settingsSheet.hidden));
     loopQuick.setAttribute('aria-pressed', String(state.loop.on));
-    loopQuick.disabled = !state.timeline;
+    loopQuick.disabled = !!game || !state.timeline;
     seek.setAttribute('aria-label', t('seek.label'));
     seek.max = String(Math.round(state.timeline?.durationMs ?? 0));
-    seek.disabled = !state.timeline;
+    seek.disabled = !!game || !state.timeline;
     renderPosition();
   }
 
@@ -1115,8 +1173,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function renderStatic(): void {
     shownPosition = shownMeasure = ''; // texts may be in a new language
-    title.textContent = state.score?.title || (state.score || loadFailed ? '' : t('score.loading'));
-    menuScoreTitle.textContent = state.score?.title ?? '';
+    title.textContent = (game ? t('game.title') : state.score?.title) || (state.score || loadFailed ? '' : t('score.loading'));
+    menuScoreTitle.textContent = game ? t('game.title') : state.score?.title ?? '';
     renderScoreInfo();
     menuScore.hidden = !state.score;
     byline.textContent = state.score?.composer ? t('score.byline', { composer: state.score.composer }) : '';
@@ -1125,6 +1183,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     setIcon(menuButton, 'more', t('menu.button'));
     menuTitle.textContent = t('menu.label');
     exerciseLabel.textContent = t('exercise.menu');
+    gamesLabel.textContent = t('game.menu');
+    gameItem.textContent = t('game.title');
     exercises.forEach((exercise, i) => { exerciseButtons[i]!.textContent = t(exercise.label); });
     menu.setAttribute('aria-label', t('menu.button'));
     menuItem(openItem, 'folder', t('open.button'));
@@ -1177,6 +1237,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     noteNamesBox.checked = state.noteNames;
     tunerText.textContent = t('settings.tuner');
     tunerBox.checked = state.tunerOn;
+    tunerBox.disabled = !!game;
     tunerPanel.setVisible(state.tunerOn);
     shareSettingsText.textContent = t('settings.shareSettings');
     shareSettingsBox.checked = includeShareSettings;
@@ -1187,6 +1248,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     renderPractice();
     renderTransport();
     renderMixer();
+    renderGame();
   }
 
   // ---- Playback loop ------------------------------------------------------
@@ -1327,9 +1389,12 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     for (const [id, mix] of Object.entries(state.mix)) player.setMix(id, mix);
     player.setLeadVoices(leadVoices(voiceChoice()));
     player.setMetronome(state.metronome);
+    player.setPitchGame(!!game);
     player.setMonitorMuted(tunerMonitorMuted);
     player.setTempo(state.tempo / 100);
     player.onEnd(() => {
+      game?.finish();
+      renderGame();
       renderTransport();
       renderHighlight();
     });
@@ -1382,6 +1447,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     try {
       if (state.player?.playing) {
         state.player.pause();
+        if (game?.interrupt()) renderGame();
         releaseAudible();
       } else {
         clearTappedNote();
@@ -1396,10 +1462,26 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
           renderTransport();
           return;
         }
-        await player.play(movingAt, () => tunerPanel.waitForAudioReady());
+        const freshGame = game && (!game.started || game.finished);
+        if (freshGame && game) {
+          game.begin();
+          player.seek(0);
+          restMs = 0;
+          renderGame();
+        }
+        await player.play(movingAt, async () => {
+          await tunerPanel.waitForAudioReady();
+          if (game && !tunerPanel.captureActive() && request === startRequest) {
+            player.pause(); // cancel this pending start, not a zero-point round
+            say(status, () => t('game.micRequired'));
+          }
+        });
         if (request !== startRequest) return;
         state.starting = false;
-        if (!player.playing) { releaseAudible(); renderTransport(); return; }
+        if (!player.playing) {
+          if (freshGame) { game?.reset(); renderGame(); }
+          releaseAudible(); renderTransport(); return;
+        }
         say(status, null);
         bringScoreIntoView();
         if (!frame) frame = requestAnimationFrame(tick);
@@ -1415,6 +1497,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   }
 
   function seekTo(ms: number): void {
+    if (game?.started && !game.finished) return;
     // A jump (buttons, a note) during a slide stops it, and the music held
     // for the drag goes on from there.
     if (stopFling()) resumeIfPending();
@@ -1440,6 +1523,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     playQueued = false;
     clearTappedNote();
     state.player?.stop();
+    game?.reset();
+    renderGame();
     releaseAudible();
     restMs = state.player ? state.player.positionMs : 0;
     seek.value = String(Math.round(restMs));
@@ -1507,6 +1592,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     resetPrefsNote.textContent = t('prefs.resetDone');
   });
   function setTuner(on: boolean): void {
+    on = !!game || on;
     state.tunerOn = on;
     tunerBox.checked = on;
     tunerPanel.setVisible(on);
@@ -1807,6 +1893,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   sheet.addEventListener('pointerdown', (event) => {
     if (event.isPrimary) tapPointerType = event.pointerType;
+    if (game) return; // no scrubbing during a scored round
     // A touch on a sliding score stops it there (and holds the music, if it
     // was easing back), and is not a tap on a note.
     if (stopFling()) {
@@ -1876,7 +1963,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   sheet.addEventListener('click', (event) => {
     const pointerType = tapPointerType;
     tapPointerType = '';
-    if (justDragged) return;
+    if (justDragged || (game?.started && !game.finished)) return;
     const id = state.view?.eventAtTap(event, pointerType);
     if (!id || !state.timeline) return;
     const tap = planScoreTap(state.timeline, id, {
@@ -1985,6 +2072,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** Link for the score, or for some of its parts; the title slug names them. */
   async function linkFor(partIds?: string[], partsLabel = '', slugLabel = partsLabel): Promise<string> {
+    if (game) return `${location.origin}${location.pathname}${serializeSettings({ score: PITCH_GAME_PATH, tuner: true, noteNames: state.noteNames })}`;
     const measures = state.score?.measures ?? [];
     // Explicit opt-in: legacy sharing stays short. Voice IDs are not copied
     // because compact/split links can remap part IDs.
@@ -2201,7 +2289,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   /** The text that goes to the messaging app: title, composer and link. */
   function messageFor(link: string, partsLabel = ''): string {
-    return buildShareMessage(state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel, t('share.readMore'));
+    return buildShareMessage(game ? t('game.title') : state.score?.title ?? '', state.score?.composer ?? '', link, t('share.lead'), partsLabel, t('share.readMore'));
   }
 
   /** Sends a link with its message: share sheet, else clipboard, else shown. */
@@ -2267,7 +2355,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const queued = playQueued;
     playQueued = false;
     renderTransport();
-    if (queued && state.timeline && !state.player?.playing) void startOrPause();
+    if (queued && state.timeline && !state.player?.playing) {
+      if (game) tunerPanel.activate();
+      void startOrPause();
+    }
     else if (queued) releaseAudible();
   }
 
@@ -2310,6 +2401,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.timeline = buildTimeline(score);
       state.isDemo = info.isDemo;
       state.scorePath = info.scorePath;
+      game = info.scorePath === PITCH_GAME_PATH ? new PitchGame(state.timeline.notes) : undefined;
+      state.player?.setPitchGame(!!game);
       state.fromLink = info.fromLink ?? false;
       state.songId = undefined;
       state.piece = info.piece ?? info.song?.piece;
@@ -2321,7 +2414,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.voices = [];
       state.noteNamesOverride = pending?.noteNames;
       state.tunerRequested = pending?.tuner;
-      state.tunerOn = pending?.tuner ?? (prefs.tuner === true);
+      state.tunerOn = !!game || (pending?.tuner ?? (prefs.tuner === true));
       tunerPanel.setVisible(state.tunerOn);
       state.noteNames = pending?.noteNames ?? (prefs.noteNames === true);
       state.mode = 'none';
@@ -2330,6 +2423,11 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.loop = { from: 0, to: Math.max(0, score.measures.length - 1), on: false };
       abStart = null;
       applyPending(score);
+      if (game) {
+        state.tempo = 100;
+        state.loop.on = false;
+        state.tunerRequested = undefined; // the game path itself enables the tuner
+      }
       if (state.player) void prepareSounds(state.player);
       else prefetchSounds();
       state.player?.load(state.timeline, score.parts);
@@ -2346,12 +2444,13 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       await showNotation(xml, score, task);
       renderHighlight();
       saveSettings();
-      if (!info.isDemo) await rememberSong(score, xml, info.song);
+      if (game) { savePrompt.hidden = true; }
+      else if (!info.isDemo) await rememberSong(score, xml, info.song);
       else {
         savePrompt.hidden = true;
         scheduleInstallOffer();
       }
-      applyPreferredVoice(score);
+      if (!game) applyPreferredVoice(score);
     } catch (error) {
       console.error(error);
       if (!state.score) loadFailed = true;
@@ -2407,7 +2506,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         state.view.setFollowerSettings(followerFromQuery(options.search));
       }
       fitSheet();
-      await state.view.load(withoutScoreNotes(xml), score, state.layout, state.timeline, state.noteNames ? getLocale() : undefined);
+      await state.view.load(withoutScoreNotes(xml), score, state.layout, state.timeline, state.noteNames ? getLocale() : undefined, game);
       state.view.emphasizePart(emphasized());
       state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
       state.view.showOnlyPart(shownParts());
