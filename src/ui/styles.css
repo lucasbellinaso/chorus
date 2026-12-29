@@ -589,3 +589,37 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .game-share-row[hidden], .game-shared-result[hidden] { display: none; }
 .game-share-row .share-field { flex: 1 1 150px; min-width: 0; width: auto; }
 .game-shared-result { flex: 1 1 100%; margin: 0; font-weight: 600; }
+
+/* Independent, full-screen pitch history miniapp. */
+.pitch-graph {
+  width: 100%; max-width: 860px; height: 100%; max-height: 100%;
+  border: 0; margin: auto; padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--panel); color: var(--ink); overflow-y: auto;
+}
+.pitch-graph[open] { display: flex; flex-direction: column; gap: 14px; }
+.pitch-graph::backdrop { background: var(--bg); }
+.pitch-graph-header, .pitch-graph-controls, .pitch-graph-footer, .pitch-graph-legend {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+}
+.pitch-graph-header { justify-content: space-between; }
+.pitch-graph-header h2 { font-size: 1.25rem; margin: 0; }
+.pitch-graph button, .pitch-graph select { min-height: 44px; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; background: var(--panel); color: var(--ink); }
+.pitch-graph-controls label { display: grid; gap: 4px; font-size: .9rem; }
+.pitch-graph-controls select { min-width: 90px; font-size: 1.1rem; }
+.pitch-graph-target { align-self: end; padding-bottom: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pitch-graph-legend { font-size: .85rem; gap: 8px 16px; }
+.pitch-graph-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pitch-graph-legend span::before { content: ''; display: inline-block; width: 21px; height: 3px; border-radius: 2px; }
+.graph-reference::before { background: #111; }
+.graph-vocal::before { background: #c91f34; }
+.graph-band::before { background: #bce8c7; height: 12px !important; }
+.pitch-graph-chart { display: block; width: 100%; flex: 1 0 230px; min-height: 230px; max-height: 520px; overflow: hidden; }
+.pitch-graph-chart text { fill: var(--muted); font: 12px system-ui, sans-serif; }
+.graph-green-band { fill: #bce8c7; }
+.graph-gridline { stroke: #dce1e5; stroke-width: 1; }
+.graph-time-line { stroke-dasharray: 3 4; }
+.graph-setpoint { stroke: #111; stroke-width: 2; }
+.graph-trace { stroke: #c91f34; stroke-width: 2.5; }
+.pitch-graph-reading { font-size: 1.6rem; font-weight: 700; color: #c91f34; font-variant-numeric: tabular-nums; }
+.pitch-graph-status { color: var(--muted); }
+.pitch-graph-footer button { margin-left: auto; }

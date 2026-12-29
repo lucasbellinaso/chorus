@@ -16,6 +16,7 @@ import { PITCH_GAME_PATH, PitchGame, gameFeedback } from '../tuner/pitch-game';
 import { createPitchGameMask } from './pitch-game-mask';
 import { buildPitchResultLink, readPitchResultLink } from '../share/pitch-game-result';
 import { createTunerPanel } from './tuner-panel';
+import { createPitchGraph } from './pitch-graph';
 import { browserCaptureDeps } from '../tuner/capture';
 import { targetAt, type TunerTarget } from '../tuner/target';
 import { planScoreTap } from './note-tap';
@@ -207,6 +208,14 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     exerciseGroup.append(button);
     return button;
   });
+  const graphItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
+  graphItem.addEventListener('click', () => {
+    closeMenu();
+    stopPlayback();
+    tunerPanel.setVisible(false);
+    pitchGraph.open();
+  });
+  exerciseGroup.append(graphItem);
   const gamesLabel = el('p', { class: 'menu-heading' });
   const gameItem = el('button', { type: 'button', role: 'menuitem', class: 'menu-item' });
   gameItem.addEventListener('click', () => {
@@ -408,6 +417,10 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       return;
     }
     if (game.sample(snapshot.ms, snapshot.target.kind === 'note' ? snapshot.target.eventId : undefined, inTune)) renderGame();
+  });
+  const pitchGraph = createPitchGraph(() => {
+    tunerPanel.setVisible(state.tunerOn);
+    menuButton.focus();
   });
   const referenceTone = new ReferenceTone((playing, latency) => {
     tunerPanel.setReferencePlaying(playing, latency);
@@ -619,7 +632,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   splitManual.append(splitList, splitSize, splitSend);
   const splitFile = el('button', { type: 'button', class: 'button split-file' });
   splitSheet.append(splitHead, splitText, splitAuto, splitStatus, splitChoose, splitManual, splitFile);
-  root.replaceChildren(progressBar, header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, aboutSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
+  root.replaceChildren(pitchGraph.element, progressBar, header, voiceSection, notation, settingsSheet, librarySheet, splitSheet, aboutSheet, savePrompt, installPrompt, bar, ...(debugFps ? [fpsBox] : []));
   // When a link arrives cut (WhatsApp folds a long message under "Ler
   // mais"), a drawing shows where to tap instead of a paragraph of text.
   const linkHelp = el('section', { class: 'panel link-help', hidden: '', 'aria-live': 'polite' });
@@ -1236,6 +1249,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     exerciseLabel.textContent = t('exercise.menu');
     gamesLabel.textContent = t('game.menu');
     gameItem.textContent = t('game.title');
+    graphItem.textContent = t('graph.title');
+    pitchGraph.refresh();
     exercises.forEach((exercise, i) => { exerciseButtons[i]!.textContent = t(exercise.label); });
     menu.setAttribute('aria-label', t('menu.button'));
     menuItem(openItem, 'folder', t('open.button'));
@@ -1289,7 +1304,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     tunerText.textContent = t('settings.tuner');
     tunerBox.checked = state.tunerOn;
     tunerBox.disabled = !!game;
-    tunerPanel.setVisible(state.tunerOn);
+    tunerPanel.setVisible(state.tunerOn && !pitchGraph.isOpen());
     shareSettingsText.textContent = t('settings.shareSettings');
     shareSettingsBox.checked = includeShareSettings;
     resetPrefs.textContent = t('prefs.reset');
@@ -2050,7 +2065,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.code !== 'Space' || event.repeat) return;
+    if (pitchGraph.isOpen() || event.code !== 'Space' || event.repeat) return;
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(target.tagName)) return;
     event.preventDefault();
@@ -2479,7 +2494,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.noteNamesOverride = pending?.noteNames;
       state.tunerRequested = pending?.tuner;
       state.tunerOn = !!game || (pending?.tuner ?? (prefs.tuner === true));
-      tunerPanel.setVisible(state.tunerOn);
+      tunerPanel.setVisible(state.tunerOn && !pitchGraph.isOpen());
       state.noteNames = pending?.noteNames ?? (prefs.noteNames === true);
       state.mode = 'none';
       state.instrumentsOn = prefs.instrumentsOn ?? true;
