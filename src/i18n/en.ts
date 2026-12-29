@@ -38,7 +38,7 @@ export const en = {
   'game.menu': 'Minigames',
   'game.title': 'Pitch challenge',
   'game.count': 'Broken glasses: {score}/{total}',
-  'game.instructions': 'Listen to the reference and sing. Stay in tune for over 2 consecutive seconds to break the glass. Going out of tune resets the bar.',
+  'game.instructions': 'Listen to the reference and sing. Stay in tune for 0.2 consecutive seconds to break the glass. Going out of tune resets the bar.',
   'game.progress': 'Tuning progress',
   'game.tunerHint': 'Listen, then sing',
   'game.perfect': 'Congratulations! You broke every glass!',

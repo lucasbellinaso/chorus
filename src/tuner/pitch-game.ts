@@ -3,7 +3,9 @@ export const PITCH_GAME_PATH = 'scores/exercise-pitch-game.musicxml';
 export const GAME_CUE_SEC = 0.45;
 // Leave room for the instrument's release, acoustic tail and analysis window.
 export const GAME_LISTEN_MS = 1200;
-export const GAME_GOAL_MS = 2000;
+// Beginner-friendly challenge; ordinary tuner tolerance remains unchanged.
+export const GAME_GOAL_MS = 200;
+export const GAME_IN_TUNE_CENTS = 30;
 const MAX_SAMPLE_GAP_MS = 125;
 export type CupState = 'pending' | 'won' | 'missed';
 export interface GameNote { eventId: string; startMs: number; endMs: number }
@@ -81,7 +83,7 @@ export class PitchGame {
     this.previous = { id: note.eventId, ms };
     const credit = (this.credit.get(note.eventId) ?? 0) + dt;
     this.credit.set(note.eventId, credit);
-    if (credit > GAME_GOAL_MS) {
+    if (credit >= GAME_GOAL_MS) {
       this.cups.set(note.eventId, 'won');
       return true;
     }

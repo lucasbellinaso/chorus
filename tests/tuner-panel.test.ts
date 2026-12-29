@@ -38,7 +38,8 @@ describe('optional tuner panel', () => {
       ms: 0, playing: false, tempoFactor: 1,
     };
     const monitor = vi.fn();
-    const panel = createTunerPanel(() => snapshot, deps, monitor);
+    const onSample = vi.fn();
+    const panel = createTunerPanel(() => snapshot, deps, monitor, onSample);
     document.body.append(panel.element);
     const status = () => panel.element.querySelector('.tuner-status')?.textContent;
     const reading = () => panel.element.querySelector('.tuner-reading')?.textContent;
@@ -80,6 +81,34 @@ describe('optional tuner panel', () => {
     expect(status()).toBe('Afinado');
     expect(reading()).toMatch(/^[-+]?0 ¢$/);
     expect(panel.element.querySelector('.tuner-octave')?.textContent).toBe('1 oitava abaixo');
+    // The beginner game accepts ±30 cents, including another octave,
+    // with the visible band and the scoring callback in agreement.
+    hz = 220 * 2 ** (25 / 1200);
+    snapshot = { ...snapshot, pitchGame: true, playing: true, ms: 500 };
+    await vi.advanceTimersByTimeAsync(350);
+    expect(band.style.top).toBe('20%');
+    expect(status()).toBe('Ouça a nota…');
+    expect(onSample).toHaveBeenLastCalledWith(snapshot, false);
+    snapshot = { ...snapshot, ms: 1350 };
+    await vi.advanceTimersByTimeAsync(400);
+    expect(status()).toBe('Afinado');
+    expect(onSample).toHaveBeenLastCalledWith(snapshot, true);
+    hz = 220 * 2 ** (40 / 1200);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(status()).toBe('Agudo');
+    expect(onSample).toHaveBeenLastCalledWith(snapshot, false);
+    hz = 220 * 2 ** (-25 / 1200);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(status()).toBe('Afinado');
+    expect(onSample).toHaveBeenLastCalledWith(snapshot, true);
+    snapshot = { ...snapshot, pitchGame: false, playing: false, ms: 0 };
+    await vi.advanceTimersByTimeAsync(350);
+    expect(band.style.top).toBe('35%');
+    expect(status()).toBe('Grave');
+    expect(onSample).toHaveBeenLastCalledWith(snapshot, false);
+    hz = 220;
+    await vi.advanceTimersByTimeAsync(700);
+    expect(status()).toBe('Afinado');
     expect(monitor).not.toHaveBeenCalled(); // accompaniment stays on by default
     const sound = panel.element.querySelector<HTMLButtonElement>('.tuner-monitor')!;
     expect(sound.textContent).toBe('Som ligado');
