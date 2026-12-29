@@ -1,7 +1,10 @@
-import { setCaptureAudioSession } from '../audio/ios-audio';
+import { keepAudible, releaseAudible, setCaptureAudioSession } from '../audio/ios-audio';
+import { CaptureRouteGate } from '../audio/capture-route';
+import { PitchGraphTone, type GraphToneMode } from '../audio/pitch-graph-tone';
+import { iconSvg } from './icons';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { writtenNoteName } from '../notation/note-names';
-import { TunerCapture, type CaptureDeps, type CaptureState } from '../tuner/capture';
+import { TunerCapture, browserCaptureDeps, type CaptureDeps, type CaptureState } from '../tuner/capture';
 import { IN_TUNE_CENTS, midiHz } from '../tuner/pitch';
 import { appendPitch, frequencyAt, pitchPlot, type PitchPoint } from '../tuner/pitch-history';
 
@@ -41,7 +44,13 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
   }
   octave.value = '4';
   const targetLabel = el('span', 'pitch-graph-target');
-  controls.append(noteLabel, octaveLabel, targetLabel);
+  const toneButtons = el('div', 'pitch-graph-tone-buttons');
+  const shortPlay = el('button', 'graph-play-short'), continuousPlay = el('button', 'graph-play-continuous');
+  shortPlay.type = continuousPlay.type = 'button';
+  toneButtons.append(shortPlay, continuousPlay);
+  controls.append(noteLabel, octaveLabel, toneButtons, targetLabel);
+  const headphoneHint = el('span', 'pitch-graph-headphone-hint');
+  headphoneHint.hidden = true;
   const legend = el('div', 'pitch-graph-legend');
   const referenceLegend = el('span', 'graph-reference'), vocalLegend = el('span', 'graph-vocal'), bandLegend = el('span', 'graph-band');
   legend.append(referenceLegend, vocalLegend, bandLegend);
@@ -53,16 +62,37 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
   const mic = el('button'); mic.type = 'button';
   const footer = el('div', 'pitch-graph-footer');
   footer.append(reading, status, mic);
-  dialog.append(header, controls, legend, svg, footer);
+  dialog.append(header, controls, headphoneHint, legend, svg, footer);
 
   let points: PitchPoint[] = [], timer: number | undefined, settleUntil = 0, gridKey = '';
   const targetHz = () => midiHz((Number(octave.value) + 1) * 12 + Number(note.value));
   const hzLabel = (hz: number) => hz.toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  // Use one graph-local AudioContext for the reference and microphone. Keep
+  // it alive even if microphone permission is denied, so Play still works.
+  const captureDeps = deps ?? browserCaptureDeps;
+  let context: AudioContext | undefined;
+  const getContext = () => context ??= captureDeps.context();
+  let toneMode: GraphToneMode | null = null;
+  let toneFailed = false;
+  const route = new CaptureRouteGate();
+  const tone = new PitchGraphTone(getContext, (mode, failed) => {
+    const previous = toneMode;
+    toneMode = mode;
+    toneFailed = !!failed;
+    if (previous !== null || mode !== null) {
+      const delay = (context?.outputLatency || context?.baseLatency || 0) * 1000;
+      settleUntil = Math.max(settleUntil, performance.now() + capture.windowMs + 150 + delay);
+    }
+    if (mode === null) releaseAudible();
+    renderToneButtons();
+    if (dialog.open) update();
+  }, () => route.ready());
   const capture = new TunerCapture(state => {
     setCaptureAudioSession(state === 'active' || state === 'requesting');
+    route.update(state);
     if (state === 'active') settleUntil = performance.now() + Math.max(250, capture.windowMs);
     if (dialog.open) update();
-  }, deps);
+  }, { ...captureDeps, context: getContext, ownsContext: false });
 
   function draw(now: number): void {
     const width = Math.max(280, svg.clientWidth || 560), height = Math.max(220, svg.clientHeight || 320);
@@ -95,25 +125,56 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
     if (!dialog.open) return;
     const now = performance.now();
     let hz: number | null = null;
-    if (capture.state === 'active' && now >= settleUntil) {
+    if (capture.state === 'active' && toneMode !== 'short' && now >= settleUntil) {
       try { hz = capture.sample()?.hz ?? null; } catch { capture.stop(); return; }
     }
     appendPitch(points, now, hz);
     draw(now);
     reading.textContent = hz === null ? '— Hz' : `${hzLabel(hz)} Hz`;
-    status.textContent = t(capture.state !== 'active' ? stateMessages[capture.state] : hz === null ? 'tuner.noSignal' : 'graph.live');
+    status.textContent = t(toneFailed ? 'error.audio' : toneMode === 'short' ? 'tuner.reference'
+      : capture.state !== 'active' ? stateMessages[capture.state] : hz === null ? 'tuner.noSignal' : 'graph.live');
     mic.hidden = capture.state === 'active' || capture.state === 'requesting';
   }
 
   function changeTarget(): void {
+    tone.stop();
+    toneFailed = false;
     capture.setTargetHz(targetHz());
-    settleUntil = performance.now() + Math.max(250, capture.windowMs);
+    settleUntil = Math.max(settleUntil, performance.now() + Math.max(250, capture.windowMs));
     points = [];
     targetLabel.textContent = `${hzLabel(targetHz())} Hz`;
     update();
   }
   note.addEventListener('change', changeTarget);
   octave.addEventListener('change', changeTarget);
+  function renderToneButtons(): void {
+    for (const [button, mode, label, shortLabel] of [
+      [shortPlay, 'short', 'graph.playShort', 'graph.shortLabel'],
+      [continuousPlay, 'continuous', 'graph.playContinuous', 'graph.continuousLabel'],
+    ] as const) {
+      const playing = toneMode === mode;
+      button.innerHTML = iconSvg(playing ? 'pause' : 'play');
+      const text = el('span');
+      text.textContent = t(shortLabel);
+      button.append(text);
+      button.setAttribute('aria-pressed', String(playing));
+      button.setAttribute('aria-label', t(playing ? 'graph.pause' : label));
+      button.title = t(playing ? 'graph.pause' : label);
+    }
+    headphoneHint.hidden = toneMode !== 'continuous';
+    headphoneHint.textContent = t('graph.headphones');
+  }
+  function toggleTone(mode: GraphToneMode): void {
+    if (!dialog.open || document.hidden) return;
+    if (toneMode === mode) { tone.stop(); return; }
+    // Unlock/resume synchronously from the click. Continuous mode leaves
+    // capture on; headphones are recommended until adaptive AEC is added.
+    tone.stop();
+    keepAudible(capture.state === 'active' || capture.state === 'requesting');
+    void tone.play(targetHz(), mode);
+  }
+  shortPlay.addEventListener('click', () => toggleTone('short'));
+  continuousPlay.addEventListener('click', () => toggleTone('continuous'));
   function refresh(): void {
     title.textContent = t('graph.title');
     close.textContent = t('settings.close');
@@ -123,15 +184,19 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
     vocalLegend.textContent = t('graph.voice');
     bandLegend.textContent = t('graph.band', { cents: IN_TUNE_CENTS });
     mic.textContent = t('graph.activate');
+    renderToneButtons();
     svg.setAttribute('aria-label', t('graph.chart'));
     for (let i = 0; i < 12; i++) note.options[i]!.textContent = writtenNoteName(STEPS[i]!, SHARPS[i]!, getLocale());
     targetLabel.textContent = `${hzLabel(targetHz())} Hz`;
     if (dialog.open) update();
   }
   function stopCapture(): void {
+    tone.stop();
     if (timer !== undefined) window.clearInterval(timer);
     timer = undefined;
     capture.stop();
+    if (context && captureDeps.ownsContext !== false && context.state !== 'closed') void context.close().catch(() => undefined);
+    context = undefined;
   }
   function activate(): void {
     if (!dialog.open || document.hidden) return;
