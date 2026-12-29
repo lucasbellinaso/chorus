@@ -584,3 +584,8 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   .pitch-game-frame { --game-mask-height: clamp(76px, 21dvh, 96px); }
   .pitch-game-panel:not([hidden]) { padding: 4px 8px; margin-bottom: 2px; }
 }
+
+.game-share-row:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 100%; }
+.game-share-row[hidden], .game-shared-result[hidden] { display: none; }
+.game-share-row .share-field { flex: 1 1 150px; min-width: 0; width: auto; }
+.game-shared-result { flex: 1 1 100%; margin: 0; font-weight: 600; }

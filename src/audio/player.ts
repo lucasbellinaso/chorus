@@ -1,4 +1,4 @@
-import { GAME_CUE_SEC } from '../tuner/pitch-game';
+import { GAME_REFERENCE_GAIN } from '../tuner/pitch-game';
 // Playback of the timeline on an audio transport. The transport runs in
 // "score time": its tempo is fixed at 60 quarter notes per minute, so one
 // beat is one second of the timeline at 100 % tempo, and changing the
@@ -309,7 +309,7 @@ export class Player {
       const beatMs = beatLengthAt(timeline.beats, note.startMs);
       t.schedule((time) => {
         voice.setDynamics?.(note.level, time, note.sudden, dynamicsTimeConstant(beatMs, this.tempo));
-        voice.trigger(note.midi, this.pitchGame ? Math.min(GAME_CUE_SEC, scoreSeconds / this.tempo) : scoreSeconds / this.tempo, time, note.accent);
+        voice.trigger(note.midi, scoreSeconds / this.tempo, time, note.accent);
       }, `${msToTicks(note.startMs)}i`);
     }
     // Metronome clicks ride on the transport like notes, so they follow the
@@ -482,7 +482,6 @@ export class Player {
   }
 
   private triggerHeld(ms: number, time: number): void {
-    if (this.pitchGame) return; // no reference sound mid-measure on resume
     for (const note of this.heldAt(ms)) {
       this.voices.get(note.partId)?.trigger(note.midi, (note.endMs - ms) / 1000 / this.tempo, time);
     }
@@ -603,7 +602,7 @@ export class Player {
     return { ...(this.mix[partId] ?? DEFAULT_MIX) };
   }
 
-  setPitchGame(on: boolean): void { this.pitchGame = on; }
+  setPitchGame(on: boolean): void { this.pitchGame = on; this.applyMix(); }
 
   setMetronome(change: Partial<MetronomeSettings>): void {
     this.metronome = { ...this.metronome, ...change };
@@ -666,7 +665,7 @@ export class Player {
 
   private applyMix(): void {
     const gains = effectiveGains(this.mix);
-    for (const [id, voice] of this.voices) voice.setVolumeDb(gainToDb(this.monitorMuted ? 0 : (gains[id] ?? 0)));
+    for (const [id, voice] of this.voices) voice.setVolumeDb(gainToDb(this.monitorMuted ? 0 : (gains[id] ?? 0) * (this.pitchGame ? GAME_REFERENCE_GAIN : 1)));
   }
 
   private releaseAll(): void {

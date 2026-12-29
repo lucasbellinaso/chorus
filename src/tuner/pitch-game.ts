@@ -1,8 +1,9 @@
 // The game uses the heard timeline, not elapsed wall time or animation frames.
 export const PITCH_GAME_PATH = 'scores/exercise-pitch-game.musicxml';
-export const GAME_CUE_SEC = 0.45;
-// Leave room for the instrument's release, acoustic tail and analysis window.
-export const GAME_LISTEN_MS = 1200;
+// Reference sounds throughout the note, at a reduced volume.
+export const GAME_REFERENCE_GAIN = 0.4;
+// Allow the note attack, filters and preceding capture window to settle.
+export const GAME_LISTEN_MS = 350;
 // Beginner-friendly challenge; ordinary tuner tolerance remains unchanged.
 export const GAME_GOAL_MS = 200;
 export const GAME_IN_TUNE_CENTS = 30;

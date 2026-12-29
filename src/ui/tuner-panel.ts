@@ -162,14 +162,14 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       status.textContent = t(`tuner.${s.target.kind === 'note' ? 'rest' : s.target.kind}`);
       return false;
     }
-    if (referencePlaying || (s.pitchGame && s.playing && s.ms - note.startMs < GAME_LISTEN_MS)) {
+    if (referencePlaying) {
       clearIndicator();
       status.textContent = t('tuner.reference');
       return false;
     }
     // Analysis frames cover the preceding ~170–185 ms of microphone audio.
     // Don't judge the beginning of a new target or a note crossed by a seek.
-    if (performance.now() < Math.max(settleUntil, audioSettlesAt, referenceSettlesAt) || (s.playing && s.ms - note.startMs < guardMs * s.tempoFactor)) {
+    if (performance.now() < Math.max(settleUntil, audioSettlesAt, referenceSettlesAt) || (s.playing && s.ms - note.startMs < Math.max(guardMs * s.tempoFactor, s.pitchGame ? GAME_LISTEN_MS : 0))) {
       clearIndicator();
       status.textContent = t('tuner.listening');
       return false;
