@@ -23,6 +23,11 @@ export class PitchGame {
 
   get score(): number { return [...this.cups.values()].filter(c => c === 'won').length; }
   get total(): number { return this.notes.length; }
+
+  /** Current glass and display anchor use the same half-open heard interval. */
+  noteAt(ms: number): GameNote | undefined {
+    return this.notes.find(note => ms >= note.startMs && ms < note.endMs);
+  }
   progress(id: string): number {
     if (this.cups.get(id) === 'won') return 1;
     return Math.min(0.999, (this.credit.get(id) ?? 0) / GAME_GOAL_MS);

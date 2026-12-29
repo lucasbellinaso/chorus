@@ -549,13 +549,38 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .game-count { white-space: nowrap; font-size: 1.1rem; }
 .game-hint { flex: 1 1 180px; font-size: .85rem; }
 .game-result { flex: 1 1 160px; }
-.sheet .pitch-game-cup[data-cup="missed"] { opacity: .48; }
-.sheet .pitch-game-cup[data-cup="won"] { font-weight: 700; }
+/* The mask is a sibling of the scrolled notation, not a lyric or SVG from
+   OSMD. Reserve its own space so neither the score nor the tuner clips it. */
+.pitch-game-frame { --game-mask-height: clamp(96px, 15dvh, 126px); padding-bottom: var(--game-mask-height); }
+.pitch-game-frame .sheet {
+  max-height: max(64px, calc(var(--sheet-max, 60dvh) - var(--game-mask-height)));
+  min-height: 64px;
+}
+.pitch-game-frame .sheet.flow { height: max(64px, calc(var(--sheet-max, 60dvh) - var(--game-mask-height))); }
+.pitch-game-frame.flow .playhead { left: 50%; bottom: var(--game-mask-height); }
+.pitch-game-frame.flow::before { display: none; }
+.pitch-game-mask {
+  position: absolute; z-index: 3; inset: auto 0 0; height: var(--game-mask-height);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  color: #356075; background: #fff; pointer-events: none;
+}
+.pitch-game-mask[hidden] { display: none; }
+.game-glass { display: block; width: auto; height: calc(var(--game-mask-height) - 24px); max-width: 80%; overflow: visible; }
+.game-glass-shards { display: none; }
+.pitch-game-mask[data-cup="won"] { color: var(--go); }
+.pitch-game-mask[data-cup="won"] .game-glass-intact { display: none; }
+.pitch-game-mask[data-cup="won"] .game-glass-shards { display: block; }
+.game-glass-progress { width: min(62px, calc(var(--game-mask-height) * .52)); height: 6px; background: #dfe6eb; border-radius: 6px; overflow: hidden; }
+.game-glass-fill { width: 100%; height: 100%; background: var(--go); transform: scaleX(0); transform-origin: left; }
 @media (prefers-reduced-motion: no-preference) {
-  .sheet .pitch-game-cup[data-cup="won"] { animation: game-glass-break .4s ease-out; }
+  .pitch-game-frame .sheet.flow > div { transition: transform .18s ease-out; }
+  .pitch-game-mask[data-cup="won"] .game-glass-shards { transform-origin: center; animation: game-glass-break .35s ease-out; }
 }
 @keyframes game-glass-break {
-  from { opacity: .25; }
-  to { opacity: 1; }
+  from { transform: scale(.65); opacity: .4; }
+  to { transform: scale(1); opacity: 1; }
 }
-.sheet .pitch-game-label tspan { font-weight: 400; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .pitch-game-frame { --game-mask-height: clamp(76px, 21dvh, 96px); }
+  .pitch-game-panel:not([hidden]) { padding: 4px 8px; margin-bottom: 2px; }
+}

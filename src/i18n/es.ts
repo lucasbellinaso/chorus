@@ -39,6 +39,7 @@ export const es: Messages = {
   'game.title': 'Desafío de afinación',
   'game.count': 'Copas rotas: {score}/{total}',
   'game.instructions': 'Escucha la referencia y canta. Mantén la afinación más de 2 segundos seguidos para romper la copa. Si desafinas, la barra se reinicia.',
+  'game.progress': 'Progreso de afinación',
   'game.tunerHint': 'Escucha y luego canta',
   'game.perfect': '¡Felicidades! ¡Rompiste todas las copas!',
   'game.great': '¡Muy bien! ¡Casi todas las copas!',

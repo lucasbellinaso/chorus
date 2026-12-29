@@ -13,6 +13,7 @@ import { scoreNotes, withoutScoreNotes } from '../notation/score-notes';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { withNoteNames } from '../notation/note-names';
 import { PITCH_GAME_PATH, PitchGame, gameFeedback } from '../tuner/pitch-game';
+import { createPitchGameMask } from './pitch-game-mask';
 import { createTunerPanel } from './tuner-panel';
 import { browserCaptureDeps } from '../tuner/capture';
 import { targetAt, type TunerTarget } from '../tuner/target';
@@ -295,7 +296,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const sheetFrame = el('div', { class: 'sheet-frame' });
   const sheet = el('div', { class: 'sheet' });
   const playhead = el('div', { class: 'playhead', 'aria-hidden': 'true' });
-  sheetFrame.append(sheet, playhead);
+  const gameMask = createPitchGameMask();
+  sheetFrame.append(sheet, playhead, gameMask.element);
   const scoreAndTuner = el('div', { class: 'score-and-tuner' });
   const gamePanel = el('section', { class: 'pitch-game-panel', hidden: '' });
   const gameCount = el('strong', { class: 'game-count', 'aria-live': 'polite' });
@@ -307,6 +309,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   function renderGame(): void {
     gamePanel.hidden = !game;
+    sheetFrame.classList.toggle('pitch-game-frame', !!game);
+    gameMask.update(game, currentMs());
     if (!game) return;
     const count = t('game.count', { score: game.score, total: game.total });
     if (gameCount.textContent !== count) gameCount.textContent = count;
@@ -319,7 +323,6 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     gameReplay.hidden = !game.finished;
     const replay = t('game.replay');
     if (gameReplay.textContent !== replay) gameReplay.textContent = replay;
-    state.view?.setGameCups(game);
   }
   // One physical Web Audio context for playback and mic analysis. The mic
   // owns only its stream and filters, never the shared speaker context.
@@ -777,7 +780,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   // ---- Rendering ----------------------------------------------------------
   function renderVoices(): void {
     const parts = voiceParts();
-    voiceSection.hidden = (state.score?.parts.length ?? 0) === 0;
+    voiceSection.hidden = !!game || (state.score?.parts.length ?? 0) === 0;
     instrumentsButton.hidden = instrumentIds().length === 0;
     instrumentsButton.innerHTML = iconSvg('piano');
     instrumentsButton.append(el('span', {}, t('voice.instruments')));
@@ -1259,10 +1262,19 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     const { timeline, player, view } = state;
     if (!timeline || !view) return;
     const ms = currentMs();
+    // Game notes occupy one entire measure. Keep the sounding note centred
+    // under the fixed mask until that measure ends; ordinary scores keep
+    // continuous flow with the original playhead and follower.
+    const gameNote = game?.noteAt(ms);
+    gameMask.update(game, ms);
+    const positionScore = () => {
+      if (game) view.setFlowPosition(gameNote?.startMs ?? ms, 0, 0.5);
+      else view.setFlowPosition(ms, player?.playing ? player.tempoFactor : 0);
+    };
     if (!player?.playing && tappedNote && tappedNote.timeline === timeline) {
       view.highlight([tappedNote.target.eventId]);
       active = { ids: [], fromMs: 0, untilMs: -1 };
-      view.setFlowPosition(ms);
+      positionScore();
       view.revealActive(sheet, bar.offsetHeight);
       return;
     }
@@ -1271,7 +1283,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (!player?.playing && ms === 0) {
       view.highlight([]);
       active = { ids: [], fromMs: 0, untilMs: -1 };
-      view.setFlowPosition(0);
+      positionScore();
       lastMeasure = -1;
       return;
     }
@@ -1280,7 +1292,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       active = { ...found, timeline, ids: found.events.map((e) => e.eventId) };
       view.highlight(active.ids);
     }
-    view.setFlowPosition(ms, player?.playing ? player.tempoFactor : 0);
+    positionScore();
     const measure = measureInstanceAt(timeline, ms);
     if (measure !== lastMeasure) {
       lastMeasure = measure;
@@ -2506,7 +2518,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         state.view.setFollowerSettings(followerFromQuery(options.search));
       }
       fitSheet();
-      await state.view.load(withoutScoreNotes(xml), score, state.layout, state.timeline, state.noteNames ? getLocale() : undefined, game);
+      await state.view.load(withoutScoreNotes(xml), score, state.layout, state.timeline, state.noteNames ? getLocale() : undefined);
       state.view.emphasizePart(emphasized());
       state.view.markMeasures(state.loop.on ? { from: state.loop.from, to: state.loop.to } : null);
       state.view.showOnlyPart(shownParts());
