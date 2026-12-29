@@ -2,8 +2,9 @@
 export const PITCH_GAME_PATH = 'scores/exercise-pitch-game.musicxml';
 // Reference sounds throughout the note, at a reduced volume.
 export const GAME_REFERENCE_GAIN = 0.4;
-// Allow the note attack, filters and preceding capture window to settle.
-export const GAME_LISTEN_MS = 350;
+// Listen-only echo calibration, then allow the analysis window to clear.
+export const GAME_ECHO_LEARN_MS = 650;
+export const GAME_LISTEN_MS = 950;
 // Beginner-friendly challenge; ordinary tuner tolerance remains unchanged.
 export const GAME_GOAL_MS = 200;
 export const GAME_IN_TUNE_CENTS = 30;

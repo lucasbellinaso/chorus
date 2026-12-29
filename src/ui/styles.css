@@ -628,3 +628,5 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
 .pitch-graph-tone-buttons .icon { width: 20px; height: 20px; flex: none; }
 .pitch-graph-tone-buttons button[aria-pressed="true"] { background: var(--brand); color: white; border-color: var(--brand); }
 .pitch-graph-headphone-hint { color: var(--muted); font-size: .85rem; }
+.pitch-graph-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pitch-graph-share-link { width: 100%; padding: 8px; font: inherit; border: 1px solid var(--line); }

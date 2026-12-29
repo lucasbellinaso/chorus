@@ -4,7 +4,7 @@ import { getLocale, t, type MessageKey } from '../i18n';
 import type { Score } from '../model/score';
 import { TunerCapture, type CaptureState, type CaptureDeps } from '../tuner/capture';
 import { centsFromTarget, IN_TUNE_CENTS, METER_CENTS, midiHz } from '../tuner/pitch';
-import { GAME_IN_TUNE_CENTS, GAME_LISTEN_MS } from '../tuner/pitch-game';
+import { GAME_ECHO_LEARN_MS, GAME_IN_TUNE_CENTS, GAME_LISTEN_MS } from '../tuner/pitch-game';
 import { octaveReading, PitchStability } from '../tuner/stability';
 import { targetName, type TunerTarget } from '../tuner/target';
 
@@ -82,6 +82,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   let muted = false;
   let audioSettlesAt = 0;
   let referencePlaying = false;
+  let echoKey = '';
   let referenceSettlesAt = 0;
   const stability = new PitchStability();
   function clearIndicator(): void {
@@ -130,6 +131,16 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     if (band.style.top !== inset) band.style.top = band.style.bottom = inset;
     const note = s.target.kind === 'note' ? s.target : undefined;
     capture.setTargetHz(note ? midiHz(note.midi) : undefined);
+    // Learn only while listening to an isolated tap or the initial portion
+    // of each game note. Ordinary singing never updates the echo model.
+    const gameLearning = !!(s.pitchGame && s.playing && note && s.ms - note.startMs < GAME_ECHO_LEARN_MS);
+    const nextEchoKey = capture.state !== 'active' ? '' : referencePlaying ? 'tap'
+      : gameLearning && note ? `game:${note.eventId}:${note.startMs}` : '';
+    if (nextEchoKey !== echoKey) {
+      echoKey = nextEchoKey;
+      capture.calibrateEcho(nextEchoKey === 'tap' ? 1800 : nextEchoKey && note
+        ? Math.max(0, GAME_ECHO_LEARN_MS - (s.ms - note.startMs)) / s.tempoFactor : 0);
+    }
     panel.dataset.capture = capture.state;
     title.textContent = t('tuner.title');
     panel.setAttribute('aria-label', t('tuner.title'));
@@ -162,7 +173,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       status.textContent = t(`tuner.${s.target.kind === 'note' ? 'rest' : s.target.kind}`);
       return false;
     }
-    if (referencePlaying) {
+    if (referencePlaying || gameLearning) {
       clearIndicator();
       status.textContent = t('tuner.reference');
       return false;
@@ -248,7 +259,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     element: panel,
     setVisible(visible) {
       panel.hidden = !visible;
-      if (!visible) { stopTimer(); capture.stop(); resetMeasurement(); }
+      if (!visible) { stopTimer(); capture.stop(); echoKey = ''; resetMeasurement(); }
       else { update(); startTimer(); }
     },
     activate,
