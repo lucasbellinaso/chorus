@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../src/import';
 import { buildTimeline } from '../src/timeline/timeline';
-import { PitchGame, gameFeedback, PITCH_GAME_PATH, GAME_LISTEN_MS } from '../src/tuner/pitch-game';
+import { PitchGame, gameFeedback, PITCH_GAME_PATH, GAME_LISTEN_MS, GAME_GOAL_MS } from '../src/tuner/pitch-game';
 import { createPitchGameMask } from '../src/ui/pitch-game-mask';
 import { withNoteNames } from '../src/notation/note-names';
 
@@ -31,15 +31,16 @@ describe('pitch challenge', () => {
     expect(decorated).not.toContain('🍷');
     expect(buildTimeline(parseMusicXml(decorated)).notes).toEqual(timeline.notes);
   });
-  it('excludes the cue and awards only after strictly more than two continuous seconds', () => {
+  it('excludes the cue and awards only after at least 0.2 continuous seconds', () => {
     const game = new PitchGame(notes);
     game.begin();
     samples(game, 0, GAME_LISTEN_MS - 50);
     expect(game.progress('a')).toBe(0);
-    samples(game, GAME_LISTEN_MS, GAME_LISTEN_MS + 2000);
+    expect(GAME_GOAL_MS).toBe(200);
+    samples(game, GAME_LISTEN_MS, GAME_LISTEN_MS + 150);
     expect(game.score).toBe(0);
-    expect(game.progress('a')).toBeCloseTo(0.999);
-    game.sample(GAME_LISTEN_MS + 2050, 'a', true);
+    expect(game.progress('a')).toBeCloseTo(0.75);
+    game.sample(GAME_LISTEN_MS + 200, 'a', true);
     expect(game.score).toBe(1);
     expect(game.progress('a')).toBe(1);
     game.sample(3500, 'a', false);
@@ -53,11 +54,11 @@ describe('pitch challenge', () => {
   it('resets immediately if pitch leaves the green region, and does not combine two shorter streaks', () => {
     const game = new PitchGame(notes);
     game.begin();
-    samples(game, 1200, 2350);
-    expect(game.progress('a')).toBeGreaterThan(0.5);
-    game.sample(2400, 'a', false);
+    samples(game, 1200, 1350);
+    expect(game.progress('a')).toBe(0.75);
+    game.sample(1400, 'a', false);
     expect(game.progress('a')).toBe(0);
-    samples(game, 2450, 3950);
+    samples(game, 1450, 1600);
     expect(game.score).toBe(0);
     game.sample(4000, 'b', true);
     expect(game.cups.get('a')).toBe('missed');
@@ -66,14 +67,14 @@ describe('pitch challenge', () => {
   it('resets after missing frames, pauses or non-monotonic clock; never awards from a stale sample', () => {
     const game = new PitchGame(notes);
     game.begin();
-    samples(game, 1200, 1800);
-    game.sample(2100, 'a', true);
+    samples(game, 1200, 1300);
+    game.sample(1600, 'a', true);
     expect(game.progress('a')).toBe(0);
-    samples(game, 2150, 2450);
+    samples(game, 1650, 1750);
     game.interrupt();
     expect(game.progress('a')).toBe(0);
-    samples(game, 2500, 2700);
-    game.sample(2650, 'a', true);
+    samples(game, 1800, 1900);
+    game.sample(1850, 'a', true);
     expect(game.progress('a')).toBe(0);
   });
   it('gives encouraging result messages at the four score tiers', () => {
@@ -105,16 +106,16 @@ describe('viewport-local glass mask', () => {
     const fill = mask.element.querySelector<HTMLElement>('.game-glass-fill')!;
     expect(mask.element.querySelector('.game-glass-intact')?.getAttribute('fill')).toBe('none');
     game.begin();
-    samples(game, 1200, 2250);
-    mask.update(game, 2250);
-    expect(fill.style.transform).toBe('scaleX(0.525)');
-    expect(bar.getAttribute('aria-valuenow')).toBe('52');
-    game.sample(2300, 'a', false);
-    mask.update(game, 2300);
+    samples(game, 1200, 1300);
+    mask.update(game, 1300);
+    expect(fill.style.transform).toBe('scaleX(0.5)');
+    expect(bar.getAttribute('aria-valuenow')).toBe('50');
+    game.sample(1350, 'a', false);
+    mask.update(game, 1350);
     expect(fill.style.transform).toBe('scaleX(0)');
     game.begin();
-    samples(game, 1200, 3250);
-    mask.update(game, 3250);
+    samples(game, 1200, 1400);
+    mask.update(game, 1400);
     expect(mask.element.dataset.cup).toBe('won');
     expect(bar.getAttribute('aria-valuenow')).toBe('100');
     mask.update(game, 3999);

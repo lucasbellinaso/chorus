@@ -38,7 +38,7 @@ export const pt: Messages = {
   'game.menu': 'Minigames',
   'game.title': 'Desafio de afinação',
   'game.count': 'Taças quebradas: {score}/{total}',
-  'game.instructions': 'Ouça a referência e cante. Mantenha a afinação por mais de 2 segundos seguidos para quebrar a taça. Se desafinar, a barra zera.',
+  'game.instructions': 'Ouça a referência e cante. Mantenha a afinação por 0,2 segundo para quebrar a taça. Se desafinar, a barra zera.',
   'game.progress': 'Progresso de afinação',
   'game.tunerHint': 'Ouça, depois cante',
   'game.perfect': 'Parabéns! Você quebrou todas as taças!',

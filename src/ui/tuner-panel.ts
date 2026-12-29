@@ -4,7 +4,7 @@ import { getLocale, t, type MessageKey } from '../i18n';
 import type { Score } from '../model/score';
 import { TunerCapture, type CaptureState, type CaptureDeps } from '../tuner/capture';
 import { centsFromTarget, IN_TUNE_CENTS, METER_CENTS, midiHz } from '../tuner/pitch';
-import { GAME_LISTEN_MS } from '../tuner/pitch-game';
+import { GAME_IN_TUNE_CENTS, GAME_LISTEN_MS } from '../tuner/pitch-game';
 import { octaveReading, PitchStability } from '../tuner/stability';
 import { targetName, type TunerTarget } from '../tuner/target';
 
@@ -125,6 +125,9 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
 
   function measure(s: TunerSnapshot): boolean {
     if (s.pitchGame && !hearApp) { hearApp = true; setMonitor(false); }
+    const tolerance = s.pitchGame ? GAME_IN_TUNE_CENTS : IN_TUNE_CENTS;
+    const inset = `${50 * (1 - tolerance / METER_CENTS)}%`;
+    if (band.style.top !== inset) band.style.top = band.style.bottom = inset;
     const note = s.target.kind === 'note' ? s.target : undefined;
     capture.setTargetHz(note ? midiHz(note.midi) : undefined);
     panel.dataset.capture = capture.state;
@@ -138,7 +141,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     // Avoid comparing the sample window from the previous target or from
     // before a seek. Pause/resume also changes the time reference.
     const timeJump = last && Math.abs(s.ms - last.ms) > (s.playing ? 300 * Math.max(1, s.tempoFactor) : 1);
-    if (key !== previousKey || last?.score !== s.score || last?.playing !== s.playing || timeJump) {
+    if (key !== previousKey || last?.score !== s.score || last?.playing !== s.playing || last?.pitchGame !== s.pitchGame || timeJump) {
       clearIndicator();
       settleUntil = performance.now() + guardMs;
     }
@@ -201,11 +204,18 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
         : (result.octaves === -1 ? 'tuner.octaveBelow' : 'tuner.octavesBelow'),
       { count: Math.abs(result.octaves) },
     );
-    status.textContent = t(`tuner.${result.status}`);
+    // Use the same game band for the gauge and scoring. A fresh raw
+    // estimate must also fit, so smoothing cannot score a wrong note
+    // or keep credit after the singer leaves the green region.
+    const rawCents = octaveReading(cents).cents;
+    const gameInTune = Math.abs(result.cents) <= tolerance && Math.abs(rawCents) <= tolerance;
+    const gameError = Math.abs(rawCents) > tolerance ? rawCents : result.cents;
+    const tuning = s.pitchGame ? (gameInTune ? 'inTune' : gameError < 0 ? 'flat' : 'sharp') : result.status;
+    status.textContent = t(`tuner.${tuning}`);
     pointer.style.top = `${50 - 50 * Math.max(-1, Math.min(1, result.cents / METER_CENTS))}%`;
     pointer.hidden = false;
-    panel.dataset.tuning = result.status;
-    return result.status === 'inTune' && Math.abs(result.cents) <= IN_TUNE_CENTS && Math.abs(octaveReading(cents).cents) <= IN_TUNE_CENTS;
+    panel.dataset.tuning = tuning;
+    return s.pitchGame ? gameInTune : result.status === 'inTune' && gameInTune;
   }
 
   function stopTimer(): void {
