@@ -14,6 +14,7 @@ import { getLocale, t, type MessageKey } from '../i18n';
 import { withNoteNames } from '../notation/note-names';
 import { PITCH_GAME_PATH, PitchGame, gameFeedback } from '../tuner/pitch-game';
 import { createPitchGameMask } from './pitch-game-mask';
+import { buildPitchResultLink, readPitchResultLink } from '../share/pitch-game-result';
 import { createTunerPanel } from './tuner-panel';
 import { browserCaptureDeps } from '../tuner/capture';
 import { targetAt, type TunerTarget } from '../tuner/target';
@@ -159,6 +160,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     seeking: false,
   };
   let game: PitchGame | undefined;
+  let sharedGameResult = readPitchResultLink(options.search);
   let includeShareSettings = false;
   let makingPdf = false; // a PDF is being made
   let abStart: number | null = null; // A marked, waiting for B (measure index)
@@ -304,8 +306,37 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   const gameHint = el('span', { class: 'game-hint' });
   const gameResult = el('strong', { class: 'game-result', role: 'status', hidden: '' });
   const gameReplay = el('button', { type: 'button', class: 'button game-replay', hidden: '' });
-  gameReplay.addEventListener('click', () => void togglePlay());
-  gamePanel.append(gameCount, gameHint, gameResult, gameReplay);
+  gameReplay.addEventListener('click', () => {
+    if (!game || scoreTask || state.starting) return;
+    stopPlayback();
+    void togglePlay();
+  });
+  const gameReceived = el('p', { class: 'game-shared-result', hidden: '' });
+  const gameShareRow = el('div', { class: 'game-share-row', hidden: '' });
+  const gameShareLink = el('input', { type: 'text', readonly: '', class: 'share-field' });
+  const gameShareButton = el('button', { type: 'button', class: 'button' });
+  const gameShareStatus = el('span', { class: 'hint', role: 'status' });
+  gameShareLink.addEventListener('click', () => gameShareLink.select());
+  gameShareButton.addEventListener('click', async () => {
+    if (!game?.finished) return;
+    const link = gameShareLink.value;
+    const message = t('game.shareMessage', { score: game.score, total: game.total }) + '\n' + link;
+    try {
+      if (typeof navigator.share === 'function') {
+        try { await navigator.share({ title: t('game.title'), text: message }); return; }
+        catch (error) { if ((error as DOMException)?.name === 'AbortError') return; }
+      }
+      await navigator.clipboard.writeText(message);
+      if (game?.finished && gameShareLink.value === link) gameShareStatus.textContent = t('game.shareCopied');
+    } catch {
+      if (game?.finished && gameShareLink.value === link) {
+        gameShareLink.select();
+        gameShareStatus.textContent = t('share.manual');
+      }
+    }
+  });
+  gameShareRow.append(gameShareLink, gameShareButton, gameShareStatus);
+  gamePanel.append(gameCount, gameHint, gameReceived, gameResult, gameReplay, gameShareRow);
 
   function renderGame(): void {
     gamePanel.hidden = !game;
@@ -320,8 +351,22 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     gameResult.hidden = !game.finished;
     const result = game.finished ? t(gameFeedback(game.score, game.total)) : '';
     if (gameResult.textContent !== result) gameResult.textContent = result;
-    gameReplay.hidden = !game.finished;
-    const replay = t('game.replay');
+    gameReplay.hidden = !game.started;
+    gameReplay.disabled = state.starting || !!scoreTask;
+    const replay = t(game.finished ? 'game.replay' : 'game.restart');
+    gameReceived.hidden = !sharedGameResult || game.started || sharedGameResult.total !== game.total;
+    const received = gameReceived.hidden ? '' : t('game.sharedResult', { score: sharedGameResult!.score, total: sharedGameResult!.total });
+    if (gameReceived.textContent !== received) gameReceived.textContent = received;
+    gameShareRow.hidden = !game.finished;
+    if (game.finished) {
+      const link = buildPitchResultLink(location.href, game.score, game.total);
+      if (gameShareLink.value !== link) { gameShareLink.value = link; gameShareStatus.textContent = ''; }
+      gameShareLink.setAttribute('aria-label', t('game.resultLink'));
+      gameShareButton.textContent = t('game.shareResult');
+    } else {
+      gameShareLink.value = '';
+      gameShareStatus.textContent = '';
+    }
     if (gameReplay.textContent !== replay) gameReplay.textContent = replay;
   }
   // One physical Web Audio context for playback and mic analysis. The mic
@@ -644,7 +689,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
   };
   if (typeof ResizeObserver !== 'undefined') {
     const observer = new ResizeObserver(onLayoutChange);
-    for (const node of [bar, header, voiceSection, notationStatus, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
+    for (const node of [bar, header, voiceSection, notationStatus, gamePanel, ...(options.headerSlot ? [options.headerSlot] : [])]) observer.observe(node);
   }
   window.addEventListener('resize', onLayoutChange);
   sideQuery?.addEventListener?.('change', onLayoutChange);
@@ -774,7 +819,9 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     if (state.scorePath && !state.isDemo) settings.score = state.scorePath;
     if (state.voices.length) settings.voices = state.voices;
     if (state.loop.on) settings.loop = { from: measures[state.loop.from]?.number ?? '', to: measures[state.loop.to]?.number ?? '' };
-    options.onAddressChange(serializeSettings(settings, location.search), state.fromLink ? location.hash : '');
+    const params = new URLSearchParams(location.search);
+    if (!game || !sharedGameResult) params.delete('gameResult');
+    options.onAddressChange(serializeSettings(settings, params.toString()), state.fromLink ? location.hash : '');
   }
 
   // ---- Rendering ----------------------------------------------------------
@@ -1085,6 +1132,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     playButton.disabled = !ready;
     setIcon(stopButton, 'start', t('player.stop'));
     stopButton.disabled = !state.timeline;
+    gameReplay.disabled = state.starting || !!scoreTask;
     setIcon(prevButton, 'prev', t('player.prevMeasure'));
     prevButton.disabled = !!game || !state.timeline;
     setIcon(nextButton, 'next', t('player.nextMeasure'));
@@ -1477,6 +1525,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
         const freshGame = game && (!game.started || game.finished);
         if (freshGame && game) {
           game.begin();
+          sharedGameResult = undefined;
+          saveSettings();
           player.seek(0);
           restMs = 0;
           renderGame();
@@ -1528,7 +1578,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
 
   // ---- Events -------------------------------------------------------------
   playButton.addEventListener('click', () => void togglePlay());
-  stopButton.addEventListener('click', () => {
+  function stopPlayback(): void {
     ++startRequest;
     if (state.starting || playQueued) tunerPanel.cancelPendingCapture();
     state.starting = false;
@@ -1542,7 +1592,8 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
     seek.value = String(Math.round(restMs));
     renderTransport();
     renderHighlight();
-  });
+  }
+  stopButton.addEventListener('click', stopPlayback);
   const step = (direction: -1 | 1) => {
     if (state.timeline) seekTo(stepMeasure(state.timeline, currentMs(), direction));
   };
@@ -2414,6 +2465,7 @@ export function mountTrainer(root: HTMLElement, options: TrainerOptions): Traine
       state.isDemo = info.isDemo;
       state.scorePath = info.scorePath;
       game = info.scorePath === PITCH_GAME_PATH ? new PitchGame(state.timeline.notes) : undefined;
+      if (!game || sharedGameResult?.total !== game.total) sharedGameResult = undefined;
       state.player?.setPitchGame(!!game);
       state.fromLink = info.fromLink ?? false;
       state.songId = undefined;

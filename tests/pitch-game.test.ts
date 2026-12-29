@@ -31,7 +31,7 @@ describe('pitch challenge', () => {
     expect(decorated).not.toContain('🍷');
     expect(buildTimeline(parseMusicXml(decorated)).notes).toEqual(timeline.notes);
   });
-  it('excludes the cue and awards only after at least 0.2 continuous seconds', () => {
+  it('excludes the note attack and awards only after at least 0.2 continuous seconds', () => {
     const game = new PitchGame(notes);
     game.begin();
     samples(game, 0, GAME_LISTEN_MS - 50);

@@ -84,12 +84,12 @@ describe('optional tuner panel', () => {
     // The beginner game accepts ±30 cents, including another octave,
     // with the visible band and the scoring callback in agreement.
     hz = 220 * 2 ** (25 / 1200);
-    snapshot = { ...snapshot, pitchGame: true, playing: true, ms: 500 };
+    snapshot = { ...snapshot, pitchGame: true, playing: true, ms: 100 };
     await vi.advanceTimersByTimeAsync(350);
     expect(band.style.top).toBe('20%');
-    expect(status()).toBe('Ouça a nota…');
+    expect(status()).toBe('Aguardando nota…');
     expect(onSample).toHaveBeenLastCalledWith(snapshot, false);
-    snapshot = { ...snapshot, ms: 1350 };
+    snapshot = { ...snapshot, ms: 500 };
     await vi.advanceTimersByTimeAsync(400);
     expect(status()).toBe('Afinado');
     expect(onSample).toHaveBeenLastCalledWith(snapshot, true);
