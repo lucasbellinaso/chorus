@@ -9,7 +9,8 @@ describe('microphone route readiness', () => {
     await new CaptureRouteGate().ready();
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('holds until microphone permission resolves and the new route settles, only once', async () => {
+  it('holds for 1.5 s after microphone permission resolves, only once', async () => {
+    expect(CAPTURE_ROUTE_SETTLE_MS).toBe(1500);
     vi.useFakeTimers();
     const gate = new CaptureRouteGate();
     gate.update('requesting');
