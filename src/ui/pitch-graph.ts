@@ -1,6 +1,7 @@
 import { keepAudible, releaseAudible, setCaptureAudioSession } from '../audio/ios-audio';
 import { CaptureRouteGate } from '../audio/capture-route';
-import { PitchGraphTone, type GraphToneMode } from '../audio/pitch-graph-tone';
+import { PitchGraphTone, prefetchGraphReference, type GraphToneMode } from '../audio/pitch-graph-tone';
+import { pitchGraphLink, type GraphSelection } from '../share/pitch-graph-link';
 import { iconSvg } from './icons';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { writtenNoteName } from '../notation/note-names';
@@ -30,7 +31,20 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
   const header = el('header', 'pitch-graph-header');
   const title = el('h2'); title.id = 'pitch-graph-title';
   const close = el('button'); close.type = 'button';
-  header.append(title, close);
+  const share = el('button', 'pitch-graph-share'); share.type = 'button';
+  const shareLink = el('input', 'pitch-graph-share-link'); shareLink.readOnly = true; shareLink.hidden = true;
+  const actions = el('div', 'pitch-graph-actions'); actions.append(share, close);
+  header.append(title, actions);
+  share.addEventListener('click', async () => {
+    const url = pitchGraphLink(location.href, { note: Number(note.value), octave: Number(octave.value) }, getLocale());
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(url);
+      share.textContent = t('graph.linkCopied');
+    } catch {
+      shareLink.value = url; shareLink.hidden = false; shareLink.focus(); shareLink.select();
+    }
+  });
   const controls = el('div', 'pitch-graph-controls');
   const noteLabel = el('label'), noteText = el('span'), note = el('select');
   noteLabel.append(noteText, note);
@@ -62,7 +76,7 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
   const mic = el('button'); mic.type = 'button';
   const footer = el('div', 'pitch-graph-footer');
   footer.append(reading, status, mic);
-  dialog.append(header, controls, headphoneHint, legend, svg, footer);
+  dialog.append(header, shareLink, controls, headphoneHint, legend, svg, footer);
 
   let points: PitchPoint[] = [], timer: number | undefined, settleUntil = 0, gridKey = '';
   const targetHz = () => midiHz((Number(octave.value) + 1) * 12 + Number(note.value));
@@ -74,6 +88,7 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
   const getContext = () => context ??= captureDeps.context();
   let toneMode: GraphToneMode | null = null;
   let toneFailed = false;
+  let calibrationUntil = 0;
   const route = new CaptureRouteGate();
   const tone = new PitchGraphTone(getContext, (mode, failed) => {
     const previous = toneMode;
@@ -83,10 +98,21 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
       const delay = (context?.outputLatency || context?.baseLatency || 0) * 1000;
       settleUntil = Math.max(settleUntil, performance.now() + capture.windowMs + 150 + delay);
     }
-    if (mode === null) releaseAudible();
+    if (mode === null) {
+      capture.calibrateEcho(0);
+      calibrationUntil = 0;
+      releaseAudible();
+    }
     renderToneButtons();
     if (dialog.open) update();
-  }, () => route.ready());
+  }, () => route.ready(), mode => {
+    if (!capture.echoAvailable) return;
+    const duration = mode === 'short' ? 1800 : 800;
+    capture.calibrateEcho(duration);
+    calibrationUntil = performance.now() + duration;
+    settleUntil = Math.max(settleUntil, calibrationUntil + capture.windowMs + 100);
+    update();
+  });
   const capture = new TunerCapture(state => {
     setCaptureAudioSession(state === 'active' || state === 'requesting');
     route.update(state);
@@ -131,7 +157,7 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
     appendPitch(points, now, hz);
     draw(now);
     reading.textContent = hz === null ? '— Hz' : `${hzLabel(hz)} Hz`;
-    status.textContent = t(toneFailed ? 'error.audio' : toneMode === 'short' ? 'tuner.reference'
+    status.textContent = t(toneFailed ? 'error.audio' : toneMode === 'short' || now < calibrationUntil ? 'tuner.reference'
       : capture.state !== 'active' ? stateMessages[capture.state] : hz === null ? 'tuner.noSignal' : 'graph.live');
     mic.hidden = capture.state === 'active' || capture.state === 'requesting';
   }
@@ -140,6 +166,9 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
     tone.stop();
     toneFailed = false;
     capture.setTargetHz(targetHz());
+    prefetchGraphReference(targetHz());
+    share.textContent = t('graph.copyLink');
+    shareLink.hidden = true;
     settleUntil = Math.max(settleUntil, performance.now() + Math.max(250, capture.windowMs));
     points = [];
     targetLabel.textContent = `${hzLabel(targetHz())} Hz`;
@@ -178,6 +207,8 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
   function refresh(): void {
     title.textContent = t('graph.title');
     close.textContent = t('settings.close');
+    share.textContent = t('graph.copyLink');
+    shareLink.setAttribute('aria-label', t('graph.copyLink'));
     noteText.textContent = t('tuner.target');
     octaveText.textContent = t('graph.octave');
     referenceLegend.textContent = t('graph.reference');
@@ -218,12 +249,13 @@ export function createPitchGraph(onClose: () => void, deps?: CaptureDeps) {
   refresh();
   return {
     element: dialog, isOpen: () => dialog.open, refresh, close: dismiss,
-    open() {
+    open(activateMic = true, selected?: GraphSelection) {
       if (dialog.open) return;
       points = []; gridKey = '';
+      if (selected) { note.value = String(selected.note); octave.value = String(selected.octave); }
       dialog.showModal();
       changeTarget();
-      activate();
+      if (activateMic) activate();
     },
   };
 }

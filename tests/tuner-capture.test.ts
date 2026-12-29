@@ -54,6 +54,41 @@ describe('microphone capture lifetime', () => {
     for (const analyser of f.analysers) expect(analyser.disconnect).toHaveBeenCalledOnce();
     expect(f.context.close).toHaveBeenCalledOnce();
   });
+  it('inserts a two-input worklet before the filters, uses a silent sink and restores direct capture on worklet failure', async () => {
+    const f = fake();
+    const gainNode = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() });
+    const bus = gainNode(), sink = gainNode();
+    let processorError: (() => void) | undefined;
+    const worklet = {
+      connect: vi.fn(), disconnect: vi.fn(),
+      port: { postMessage: vi.fn(), close: vi.fn() },
+      addEventListener: vi.fn((name: string, callback: () => void) => { processorError = callback; }),
+    };
+    const Worklet = vi.fn(function () { return worklet; });
+    vi.stubGlobal('AudioWorkletNode', Worklet);
+    const destination = {};
+    const ctx = Object.assign(f.context, {
+      destination, audioWorklet: { addModule: vi.fn(async () => undefined) },
+      createGain: vi.fn().mockReturnValueOnce(bus).mockReturnValueOnce(sink),
+    }) as unknown as AudioContext;
+    const capture = new TunerCapture(vi.fn(), { ...f.deps, context: () => ctx });
+    try {
+      await capture.start();
+      expect(capture.echoAvailable).toBe(true);
+      expect(f.source.connect).toHaveBeenCalledWith(worklet, 0, 0);
+      expect(bus.connect).toHaveBeenCalledWith(worklet, 0, 1);
+      expect(worklet.connect).toHaveBeenCalledWith(f.filters[0]);
+      expect(sink.gain.value).toBe(0);
+      expect(sink.connect).toHaveBeenCalledWith(destination);
+      capture.calibrateEcho(650);
+      expect(worklet.port.postMessage).toHaveBeenCalledWith({ calibrationMs: 650 });
+      processorError!();
+      expect(capture.echoAvailable).toBe(false);
+      expect(f.source.connect).toHaveBeenCalledWith(f.filters[0]);
+      expect(bus.disconnect).toHaveBeenCalledWith(worklet);
+      expect(worklet.port.close).toHaveBeenCalled();
+    } finally { capture.stop(); vi.unstubAllGlobals(); }
+  });
   it('disconnects shared-context microphone nodes without closing the playback context', async () => {
     const f = fake();
     const capture = new TunerCapture(vi.fn(), { ...f.deps, ownsContext: false });

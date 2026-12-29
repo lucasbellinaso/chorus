@@ -5,6 +5,7 @@
 // for rehearsal, and piano, organ or strings for the accompaniment. Before
 // the samples arrive, or if they cannot be downloaded, each part falls back
 // to a synthesized tone made in the browser.
+import { outputBus } from './output-bus';
 import type { Part } from '../model/score';
 import { SecondOrderEase } from './ease';
 import { AudioBlockedError, type AudioBackend, type ClickLike, type VoiceLike } from './player';
@@ -31,7 +32,8 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
   const transport = Tone.getTransport();
   const toneContext = Tone.getContext();
   // Every part and the metronome go through this gain, which pause fades out.
-  const master = new Tone.Gain(1).toDestination();
+  const bus = outputBus(context ?? toneContext.rawContext as AudioContext);
+  const master = new Tone.Gain(1).connect(bus);
   const FADE_OUT = 0.025;
   const FADE_IN = 0.01;
 
@@ -83,7 +85,7 @@ export async function createToneBackend(context?: AudioContext): Promise<AudioBa
     },
     createVoice(part: Part, reference = false): VoiceLike {
       const channel = new Tone.Channel({ volume: 0, pan: 0 });
-      if (reference) channel.toDestination();
+      if (reference) channel.connect(bus);
       else channel.connect(master);
       let timbre: Timbre = 'normal';
       let sound = voiceSound(part, timbre);

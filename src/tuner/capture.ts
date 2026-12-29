@@ -1,6 +1,7 @@
 // Opt-in microphone analysis. No MediaRecorder, no playback connection,
 // no persisted samples, and no network. Dependency injection permits tests
 // of permissions and late-arriving streams without actually using a mic.
+import { connectEcho, type EchoNode } from '../audio/echo-node';
 import { frameSize, type PitchEstimate } from './pitch';
 import { BAND_Q, BAND_SECTIONS, OctaveBankDetector, octaveCenters } from './octave-bank';
 
@@ -29,6 +30,9 @@ export class TunerCapture {
   private version = 0;
   private context: AudioContext | undefined;
   private stream: MediaStream | undefined;
+  private echo: EchoNode | undefined;
+  get echoAvailable(): boolean { return !!this.echo; }
+  calibrateEcho(ms: number): void { this.echo?.calibrate(ms); }
   private source: MediaStreamAudioSourceNode | undefined;
   private analyser: AnalyserNode | undefined;
   private filters: BiquadFilterNode[] = [];
@@ -75,7 +79,10 @@ export class TunerCapture {
       this.source = source;
       // Fixed outer band and a broadband analyser for periodicity/energy
       // validation; each octave is processed by its own narrow filter.
-      let previous: AudioNode = source;
+      const echo = await connectEcho(context, source);
+      if (generation !== this.version) { echo?.dispose(); return; }
+      this.echo = echo;
+      let previous: AudioNode = echo?.node ?? source;
       for (const type of ['highpass', 'lowpass'] as const) {
         for (const q of BUTTERWORTH_Q_DB) {
           const filter = context.createBiquadFilter();
@@ -87,6 +94,14 @@ export class TunerCapture {
           previous = filter;
         }
       }
+      // If a worklet processor fails after setup, restore the original path.
+      if (echo) echo.node.addEventListener('processorerror', () => {
+        if (generation !== this.version || this.echo !== echo) return;
+        echo.dispose();
+        this.echo = undefined;
+        const first = this.filters[0];
+        if (first) source.connect(first);
+      }, { once: true });
       previous.connect(analyser);
       this.analyser = analyser;
       this.buffer = new Float32Array(analyser.fftSize);
@@ -155,6 +170,8 @@ export class TunerCapture {
   stop(): void {
     ++this.version;
     this.stream?.getTracks().forEach((track) => track.stop());
+    this.echo?.dispose();
+    this.echo = undefined;
     this.source?.disconnect();
     this.filters.forEach(filter => filter.disconnect());
     this.filters = [];

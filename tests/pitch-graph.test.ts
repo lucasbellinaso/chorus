@@ -96,4 +96,18 @@ describe('pitch graph miniapp', () => {
     }
   });
 
+  it('opens a direct link at the chosen note without requesting microphone permission', () => {
+    setLocale('pt');
+    const microphone = vi.fn();
+    const graph = createPitchGraph(() => undefined, {microphone,context:vi.fn()});
+    document.body.append(graph.element);
+    if (!graph.element.showModal) graph.element.showModal = () => { graph.element.open = true; };
+    if (!graph.element.close) graph.element.close = () => { graph.element.open = false; };
+    try {
+      graph.open(false,{note:9,octave:3});
+      expect(graph.element.querySelector('.pitch-graph-target')?.textContent).toBe('220,0 Hz');
+      expect(microphone).not.toHaveBeenCalled();
+    } finally { graph.close(); graph.element.remove(); }
+  });
+
 });

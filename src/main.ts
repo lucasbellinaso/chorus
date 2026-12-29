@@ -1,5 +1,7 @@
 import './ui/styles.css';
 import { LOCALES, LOCALE_NAMES, applyTranslations, detectLocale, isLocale, setLocale, t, type Locale } from './i18n';
+import { createPitchGraph } from './ui/pitch-graph';
+import { graphSelection, PITCH_GRAPH_APP } from './share/pitch-graph-link';
 import { mountTrainer, type Trainer } from './ui/trainer';
 
 let trainer: Trainer | undefined;
@@ -52,7 +54,18 @@ function init(): void {
   render(locale);
 
   const app = document.querySelector<HTMLElement>('#app');
-  if (app) {
+  if (app && params.get('app') === PITCH_GRAPH_APP) {
+    // Direct miniapp link: do not load a score or request microphone access.
+    const graph = createPitchGraph(() => {
+      const url = new URL(location.href);
+      url.search = ''; url.hash = ''; url.searchParams.set('lang', locale);
+      location.assign(url.toString());
+    });
+    app.replaceChildren(graph.element);
+    trainer = { refresh: graph.refresh };
+    graph.open(false, graphSelection(location.search));
+    document.title = `${t('app.title')} · ${t('graph.title')}`;
+  } else if (app) {
     // The header holds the score title and the ⋮ menu; the language choice,
     // and the preview notice move into that menu so the score gets the height
     // of the screen; the licences are in "Sobre o Chorus".

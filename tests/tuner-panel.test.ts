@@ -87,9 +87,9 @@ describe('optional tuner panel', () => {
     snapshot = { ...snapshot, pitchGame: true, playing: true, ms: 100 };
     await vi.advanceTimersByTimeAsync(350);
     expect(band.style.top).toBe('20%');
-    expect(status()).toBe('Aguardando nota…');
+    expect(status()).toBe('Ouça a nota…');
     expect(onSample).toHaveBeenLastCalledWith(snapshot, false);
-    snapshot = { ...snapshot, ms: 500 };
+    snapshot = { ...snapshot, ms: 1100 };
     await vi.advanceTimersByTimeAsync(400);
     expect(status()).toBe('Afinado');
     expect(onSample).toHaveBeenLastCalledWith(snapshot, true);
