@@ -4,7 +4,8 @@ import { getLocale, t, type MessageKey } from '../i18n';
 import type { Score } from '../model/score';
 import { TunerCapture, type CaptureState, type CaptureDeps } from '../tuner/capture';
 import { centsFromTarget, IN_TUNE_CENTS, METER_CENTS, midiHz } from '../tuner/pitch';
-import { PitchStability } from '../tuner/stability';
+import { GAME_LISTEN_MS } from '../tuner/pitch-game';
+import { octaveReading, PitchStability } from '../tuner/stability';
 import { targetName, type TunerTarget } from '../tuner/target';
 
 export interface TunerSnapshot {
@@ -13,6 +14,7 @@ export interface TunerSnapshot {
   ms: number;
   playing: boolean;
   tempoFactor: number;
+  pitchGame?: boolean;
 }
 
 export interface TunerPanel {
@@ -23,6 +25,7 @@ export interface TunerPanel {
   /** Wait for permission/route settling before starting musical audio. */
   waitForAudioReady(): Promise<void>;
   captureInUse(): boolean;
+  captureActive(): boolean;
   cancelPendingCapture(): void;
   stopCapture(): void;
   /** Do not analyze the reference tone or its acoustic tail. */
@@ -33,7 +36,7 @@ export interface TunerPanel {
 const UPDATE_MS = 50;
 const AUDIO_SETTLE_MS = 300;
 
-export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDeps, monitorMuted: (muted: boolean) => void = () => undefined): TunerPanel {
+export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDeps, monitorMuted: (muted: boolean) => void = () => undefined, onSample?: (snapshot: TunerSnapshot, inTune: boolean) => void): TunerPanel {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) => {
     const node = document.createElement(tag);
     node.className = className;
@@ -116,6 +119,12 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
   function update(): void {
     if (panel.hidden) return;
     const s = snapshot();
+    const inTune = measure(s);
+    onSample?.(s, inTune);
+  }
+
+  function measure(s: TunerSnapshot): boolean {
+    if (s.pitchGame && !hearApp) { hearApp = true; setMonitor(false); }
     const note = s.target.kind === 'note' ? s.target : undefined;
     capture.setTargetHz(note ? midiHz(note.midi) : undefined);
     panel.dataset.capture = capture.state;
@@ -137,43 +146,43 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     previousKey = key;
     monitor.textContent = t(hearApp ? 'tuner.monitorOn' : 'tuner.monitorOff');
     monitor.setAttribute('aria-pressed', String(hearApp));
-    monitor.hidden = capture.state !== 'active';
+    monitor.hidden = capture.state !== 'active' || !!s.pitchGame;
     hint.hidden = capture.state !== 'active';
-    hint.textContent = t(!s.playing ? 'tuner.tapNote' : hearApp ? 'tuner.headphones' : 'tuner.silentHint');
+    hint.textContent = t(s.pitchGame ? 'game.tunerHint' : !s.playing ? 'tuner.tapNote' : hearApp ? 'tuner.headphones' : 'tuner.silentHint');
     if (capture.state !== 'active') {
       clearIndicator();
       status.textContent = t(captureStatus[capture.state]);
-      return;
+      return false;
     }
     if (!note) {
       clearIndicator();
       status.textContent = t(`tuner.${s.target.kind === 'note' ? 'rest' : s.target.kind}`);
-      return;
+      return false;
     }
-    if (referencePlaying) {
+    if (referencePlaying || (s.pitchGame && s.playing && s.ms - note.startMs < GAME_LISTEN_MS)) {
       clearIndicator();
       status.textContent = t('tuner.reference');
-      return;
+      return false;
     }
     // Analysis frames cover the preceding ~170–185 ms of microphone audio.
     // Don't judge the beginning of a new target or a note crossed by a seek.
     if (performance.now() < Math.max(settleUntil, audioSettlesAt, referenceSettlesAt) || (s.playing && s.ms - note.startMs < guardMs * s.tempoFactor)) {
       clearIndicator();
       status.textContent = t('tuner.listening');
-      return;
+      return false;
     }
     let estimate;
-    try { estimate = capture.sample(); } catch { capture.stop(); return; }
+    try { estimate = capture.sample(); } catch { capture.stop(); return false; }
     if (!estimate) {
       clearIndicator();
       status.textContent = t('tuner.noSignal');
-      return;
+      return false;
     }
     const cents = centsFromTarget(estimate.hz, note.midi);
     if (!Number.isFinite(cents)) {
       clearIndicator();
       status.textContent = t('tuner.noSignal');
-      return;
+      return false;
     }
     const result = stability.push(cents, performance.now());
     if (!result) {
@@ -182,7 +191,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
       reading.textContent = '—';
       panel.removeAttribute('data-tuning');
       status.textContent = t('tuner.listening');
-      return;
+      return false;
     }
     const rounded = Math.round(result.cents);
     reading.textContent = `${rounded > 0 ? '+' : ''}${rounded} ¢`;
@@ -196,6 +205,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     pointer.style.top = `${50 - 50 * Math.max(-1, Math.min(1, result.cents / METER_CENTS))}%`;
     pointer.hidden = false;
     panel.dataset.tuning = result.status;
+    return result.status === 'inTune' && Math.abs(result.cents) <= IN_TUNE_CENTS && Math.abs(octaveReading(cents).cents) <= IN_TUNE_CENTS;
   }
 
   function stopTimer(): void {
@@ -234,6 +244,7 @@ export function createTunerPanel(snapshot: () => TunerSnapshot, deps?: CaptureDe
     activate,
     waitForAudioReady: () => route.ready(),
     captureInUse: () => route.inUse,
+    captureActive: () => capture.state === 'active',
     cancelPendingCapture() { if (capture.state === 'requesting') capture.stop(); },
     setReferencePlaying(playing, outputDelayMs = 0) {
       referencePlaying = playing;

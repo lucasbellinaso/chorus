@@ -540,3 +540,22 @@ body.has-transport-bar { padding-bottom: var(--transport-height, 120px); }
   .tuner-panel .tuner-track { min-height: 32px; }
   .tuner-panel .tuner-target { font-size: 1rem; }
 }
+
+.pitch-game-panel:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line, #ced6d1);
+  border-radius: 8px;
+}
+.game-count { white-space: nowrap; font-size: 1.1rem; }
+.game-hint { flex: 1 1 180px; font-size: .85rem; }
+.game-result { flex: 1 1 160px; }
+.sheet .pitch-game-cup[data-cup="missed"] { opacity: .48; }
+.sheet .pitch-game-cup[data-cup="won"] { font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet .pitch-game-cup[data-cup="won"] { animation: game-glass-break .4s ease-out; }
+}
+@keyframes game-glass-break {
+  from { opacity: .25; }
+  to { opacity: 1; }
+}
+.sheet .pitch-game-label tspan { font-weight: 400; }

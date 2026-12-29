@@ -44,6 +44,9 @@ Paused-note practice: tapping an unambiguous pitched score event with or without
 ### 3C — Practice scores
 Bundle original, redistributable basic exercises (CC0): a slow scale with sustained notes for intonation, and simple five-note and arpeggio warm-ups with rests. Make them easy to open from the menu, adjustable with the existing transpose/tempo/loop controls, and usable with or without the tuner. Users choose a comfortable range; exercises are examples, not a prescribed vocal regimen.
 
+### 3D — Optional pitch challenge minigame (approved 2026-12-28)
+A dedicated top-menu minigame, not scoring in ordinary rehearsals. Initial round: ten varied original notes (one whole note per 4/4 measure at 60 BPM, 40 seconds total); later consider 30 notes. A short 450 ms reference uses the existing playback timbre, the metronome is suppressed, and the first 1.2 seconds of every measure are excluded from judging to reduce speaker pickup. The existing local tuner automatically opens, but microphone permission remains explicit. The note has a glass and ten-step progress bar below it, filled by a continuous streak inside the green ±15-cent region (including octave-equivalent pitches). Silence, a missed frame, leaving the green region, or pausing resets that note's unfinished progress. A streak strictly exceeding 2 seconds breaks its glass and earns one point; each note can score once. End-of-round score out of ten, encouraging feedback at 0–4, 5–7, 8–9 and 10, and replay. Lock tempo, loop, transposition and navigation during the game; preserve normal rehearsal behavior and preferences. Share a short bundled-score link; no audio recording, upload, ranking or persistent results. Validate microphone speaker rejection and visual behavior on real devices before declaring validated.
+
 ## Deferred — Recorded voices and rehearsal packages
 The maintainer deferred this work on 2026-12-28 because sharing by link is already effective. Retain the earlier design only for possible future reconsideration.
 
@@ -61,7 +64,7 @@ Expand legally redistributable repertoire with provenance metadata. Improve Musi
 Incremental score editing and export (Smoosic, MIT, and MuseScore as references), conductor-led group synchronization feasibility study. No commitment to full MuseScore parity.
 
 ## Out of scope
-No synthesized singing voice with lyrics, pitch correction, scored challenges or mandatory microphone use. The original exclusion of pitch detection was revised on 2026-12-28 only for the optional local tuner in Stage 3B. The Stage 0 analysis remains historical.
+No synthesized singing voice with lyrics, pitch correction, scoring outside the approved optional pitch challenge, or mandatory microphone use for ordinary rehearsal. The original exclusion of pitch detection was revised on 2026-12-28 only for the optional local tuner in Stage 3B. The Stage 0 analysis remains historical.
 
 ## Release policy
 Prefer small PRs, tests and documented limitations. Avoid scope expansion before the first release is stable.
